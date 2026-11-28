@@ -16,8 +16,11 @@ export function useGetTasks(projectId: string) {
     queryKey: ["tasks", projectId],
     queryFn: async ({ signal }) => {
       setProgress(undefined);
+      // Stamp this fetch so an overlapping task patch cannot land on pages
+      // that are about to be replaced. Compare against the generation this
+      // stamp creates; the stamp itself is not a newer edit.
       markBoardCacheChanged(queryClient, projectId);
-      const versionAtFetchStart = getBoardCacheVersion(
+      const versionOwnedByFetch = getBoardCacheVersion(
         queryClient,
         projectId,
         "",
@@ -70,7 +73,7 @@ export function useGetTasks(projectId: string) {
         // pages we just assembled. Keep that cache and ask for another pass.
         if (
           getBoardCacheVersion(queryClient, projectId, "") !==
-          versionAtFetchStart
+          versionOwnedByFetch
         ) {
           const current = queryClient.getQueryData<ProjectWithTasks>([
             "tasks",

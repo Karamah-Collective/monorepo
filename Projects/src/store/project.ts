@@ -16,6 +16,7 @@ export function publishBoardToProjectStore(
 ) {
   if (!board || board.id !== projectId) return;
   const { project, setProject } = useProjectStore.getState();
+  if (project === board) return;
   if (!project || project.id === projectId) setProject(board);
 }
 
@@ -27,6 +28,7 @@ export function syncOpenBoard(client: QueryClient) {
   if (boardSyncClient === client) return () => {};
   boardSyncClient = client;
   return client.getQueryCache().subscribe((event) => {
+    if (event.type !== "updated" || event.action.type !== "success") return;
     if (event.query.queryKey[0] !== "tasks" || event.query.queryKey.length !== 2)
       return;
     const projectId = event.query.queryKey[1];
