@@ -69,6 +69,7 @@ test("risk-sensitive Operations tools remain confirmation candidates", () => {
 test("project workspace actions have typed MCP descriptors", () => {
   for (const name of [
     "workspace.projects.list", "workspace.search", "workspace.projects.create", "workspace.projects.members.update",
+    "workspace.projects.workload", "workspace.projects.calendar",
     "workspace.tasks.list", "workspace.tasks.get", "workspace.tasks.create", "workspace.tasks.update", "workspace.tasks.assign",
     "workspace.tasks.delete", "workspace.tasks.bulk_update", "workspace.tasks.comments.create", "workspace.tasks.comments.update", "workspace.tasks.comments.delete",
     "workspace.tasks.relations.create", "workspace.tasks.relations.delete", "workspace.tasks.labels.create", "workspace.tasks.labels.update", "workspace.tasks.templates.save", "workspace.projects.webhooks.save", "workspace.milestones.create",
@@ -92,4 +93,9 @@ test("MCP tool names are unique and project task tools resolve to project action
   assert.equal(new Set(names).size, names.length, "duplicate MCP tool names would shadow a capability");
   assert.equal(actionDescriptor("project-tasks-list")?.name, "workspace.tasks.list");
   assert.equal(actionDescriptor("project-task-assign")?.name, "workspace.tasks.assign");
+  assert.equal(actionDescriptor("project-workspace-overview")?.name, "workspace.projects.workload");
+  assert.equal(actionDescriptor("project-calendar-ics")?.name, "workspace.projects.calendar");
+  assert.equal(actionDescriptor("project-task-update")?.schema.statusCategory, "string");
+  assert.equal(actionDescriptor("project-task-update")?.schema.driveUrl, "string");
+  assert.equal(actionDescriptor("project-task-update")?.schema.estimatedHours, "number");
 });
