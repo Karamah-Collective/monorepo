@@ -18,7 +18,7 @@ import { buildLabelToIdMap, normaliseAddress, normaliseTags, isSponsorActiveForD
 import { parseGoogleReviewsField } from "../_google-maps.js";
 import { getPlaceIdsWithReviewImages } from "../_review-images.js";
 import { getPlaceIdsWithPhotos } from "../_place-photos.js";
-import { googleMapsLink, googleMapsLinkForPlace, isValidGooglePreviewUrl, resolveGooglePreview } from "../_google-preview.js";
+import { googleMapsLink, googleMapsLinkForPlace, isValidGooglePreviewUrl, resolveGooglePreviewImage } from "../_google-preview.js";
 
 const SPONSOR_TIERS = ["basic", "featured", "spotlight"];
 
@@ -105,7 +105,7 @@ export function _googlePreviewImage(value) {
   return isValidGooglePreviewUrl(value) ? String(value) : "";
 }
 
-async function getPlacePreviewImages(links, db) {
+async function getPlacePreviewImages(links, db, bucket) {
   const linksToFetch = (Array.isArray(links) ? links : []).slice(0, 6);
   const previews = [];
   for (let i = 0; i < linksToFetch.length; i += 2) {
@@ -113,8 +113,8 @@ async function getPlacePreviewImages(links, db) {
       const id = String(link?.id || "");
       if (!/^[a-z0-9]{6}$/i.test(id)) return null;
       const mapsUrl = googleMapsLink(link?.url) || await googleMapsLinkForPlace(db, id);
-      const imageUrl = await resolveGooglePreview(db, id, mapsUrl);
-      return [id, imageUrl ? `/api/place-preview?id=${encodeURIComponent(id)}` : ""];
+      const image = await resolveGooglePreviewImage(db, id, mapsUrl, bucket);
+      return [id, image?.ok ? `/api/place-preview?id=${encodeURIComponent(id)}` : ""];
     })));
   }
   return Object.fromEntries(previews.filter(Boolean));
@@ -388,7 +388,7 @@ export async function onRequestPost(context) {
     const raw = await request.text();
     if (raw.length > 16_384) return json({ error: "Too many preview links" }, 413, headers);
     const body = JSON.parse(raw);
-    return json({ previews: await getPlacePreviewImages(body.links, env?.DB) }, 200, headers);
+    return json({ previews: await getPlacePreviewImages(body.links, env?.DB, env?.MEDIA) }, 200, headers);
   } catch {
     return json({ error: "Preview links could not be loaded" }, 400, headers);
   }

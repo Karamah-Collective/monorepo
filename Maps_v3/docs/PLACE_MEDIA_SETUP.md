@@ -17,7 +17,7 @@ browser then lazy-loads each protected `/api/review-image` or
 1. Open Cloudflare Dashboard.
 2. Go to **R2 Object Storage** and choose **Create bucket**.
 3. Name the production bucket `manarah-media`.
-4. Do not enable public access or create a custom domain. Images are served through `/api/review-image` and `/api/place-photo`, which only expose published media.
+4. Do not enable public access or create a custom domain. Images are served through `/api/review-image`, `/api/place-photo`, and `/api/place-preview`, which only expose published media. Google link-preview bytes are stored at `place-previews/{placeId}` in this same bucket.
 5. For Preview, create a separate bucket such as `manarah-media-preview` so test uploads never enter production storage.
 
 ## 2. Bind R2 to the Maps Pages project

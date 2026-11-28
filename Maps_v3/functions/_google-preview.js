@@ -17,6 +17,7 @@ const BROWSER_HEADERS = {
 const PREVIEW_CACHE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const PREVIEW_FAILURE_BACKOFF_BASE_MS = 60 * 1000;
 const PREVIEW_FAILURE_BACKOFF_MAX_MS = 15 * 60 * 1000;
+const PREVIEW_OBJECT_PREFIX = "place-previews";
 const PREVIEW_IN_FLIGHT = new Map();
 
 export function googleMapsLink(value) {
@@ -130,6 +131,71 @@ export async function googleMapsLinkForPlace(db, id) {
   }
 }
 
+function previewObjectKey(id) {
+  return `${PREVIEW_OBJECT_PREFIX}/${String(id || "").toLowerCase()}`;
+}
+
+function extensionForType(contentType) {
+  if (contentType === "image/png") return "png";
+  if (contentType === "image/webp") return "webp";
+  return "jpg";
+}
+
+/**
+ * Read a previously stored preview image from R2.
+ * The object is the durable copy. Google's URL is only used to refresh it.
+ * @param {object} bucket - R2 MEDIA binding.
+ * @param {string} id - App place ID.
+ * @returns {Promise<{ok: boolean, bytes?: Uint8Array, contentType?: string, storedAt?: string, mapsUrl?: string}|null>}
+ */
+export async function readStoredPreview(bucket, id) {
+  if (!bucket?.get || !/^[a-z0-9]{6}$/i.test(String(id || ""))) return null;
+  try {
+    const object = await bucket.get(previewObjectKey(id));
+    if (!object) return null;
+    const bytes = new Uint8Array(await object.arrayBuffer());
+    const contentType = object.httpMetadata?.contentType || object.customMetadata?.contentType || "";
+    const isImage = IMAGE_TYPES.get(contentType);
+    if (!bytes.length || bytes.length > MAX_PREVIEW_BYTES || !isImage?.(bytes)) return null;
+    return {
+      ok: true,
+      bytes,
+      contentType,
+      storedAt: object.customMetadata?.storedAt || "",
+      mapsUrl: object.customMetadata?.mapsUrl || "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Store one validated preview image in R2.
+ * @param {object} bucket - R2 MEDIA binding.
+ * @param {string} id - App place ID.
+ * @param {string} mapsUrl - Google Maps URL the image belongs to.
+ * @param {{contentType: string, bytes: Uint8Array}} image - Validated image bytes.
+ * @returns {Promise<boolean>} Whether the object was stored.
+ */
+export async function writeStoredPreview(bucket, id, mapsUrl, image) {
+  if (!bucket?.put || !image?.bytes || !IMAGE_TYPES.has(image.contentType)) return false;
+  if (!/^[a-z0-9]{6}$/i.test(String(id || ""))) return false;
+  try {
+    await bucket.put(previewObjectKey(id), image.bytes, {
+      httpMetadata: { contentType: image.contentType },
+      customMetadata: {
+        contentType: image.contentType,
+        mapsUrl,
+        storedAt: new Date().toISOString(),
+        extension: extensionForType(image.contentType),
+      },
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function readPreviewCache(db, id, mapsUrl) {
   if (!db?.prepare) return null;
   try {
@@ -188,42 +254,57 @@ async function writePreviewFailure(db, cached, id, mapsUrl, status) {
 }
 
 /**
- * Resolve one place's current Google preview URL.
- * A cached URL is returned only after its bytes still decode as an image.
- * Google rotates these URLs, and a stale one answers with an HTML 403.
+ * Resolve one place's preview image.
+ * A stored R2 object is served immediately. Google is contacted only when that
+ * object is missing or older than the refresh window, and a rate limit keeps
+ * the stored image in place.
  * @param {object} db - D1 database binding.
  * @param {string} id - App place ID.
  * @param {string} mapsUrl - Google Maps URL for that place.
- * @returns {Promise<string>} Working image URL, or an empty string.
+ * @param {object} [bucket] - R2 MEDIA binding.
+ * @returns {Promise<{ok: boolean, bytes?: Uint8Array, contentType?: string}>}
  */
-export async function resolveGooglePreview(db, id, mapsUrl) {
+export async function resolveGooglePreviewImage(db, id, mapsUrl, bucket) {
   const cleanMapsUrl = googleMapsLink(mapsUrl);
-  if (!cleanMapsUrl) return "";
+  if (!cleanMapsUrl) return { ok: false };
   const cacheKey = `${id}\u0000${cleanMapsUrl}`;
   if (PREVIEW_IN_FLIGHT.has(cacheKey)) return PREVIEW_IN_FLIGHT.get(cacheKey);
   const promise = (async () => {
+    const stored = await readStoredPreview(bucket, id);
+    const storedAt = Date.parse(stored?.storedAt || "");
+    const storedMatches = stored?.ok && (!stored.mapsUrl || stored.mapsUrl === cleanMapsUrl);
+    // A worker upload records its age. A bulk upload may not, so an undated
+    // object is still the copy we serve instead of asking Google again.
+    const storedFresh = storedMatches && (!Number.isFinite(storedAt) || Date.now() - storedAt < PREVIEW_CACHE_MAX_AGE_MS);
+    if (storedFresh) return stored;
+
     const cached = await readPreviewCache(db, id, cleanMapsUrl);
-    if (cached?.url) {
+    if (cached?.retryAt > Date.now()) return storedMatches ? stored : { ok: false };
+    if (cached?.url && cached.fresh) {
       const cachedImage = await fetchGooglePreviewBytes(cached.url);
-      if (cachedImage.ok && (cached.fresh || cached.retryAt > Date.now())) return cached.url;
+      if (cachedImage.ok) {
+        await writeStoredPreview(bucket, id, cleanMapsUrl, cachedImage);
+        return cachedImage;
+      }
     }
-    if (!cached?.url && cached?.retryAt > Date.now()) return "";
+
     try {
       const preview = await fetchGooglePreview(cleanMapsUrl);
       if (preview.imageUrl) {
         const freshImage = await fetchGooglePreviewBytes(preview.imageUrl);
         if (freshImage.ok) {
           await writePreviewCache(db, cached, id, cleanMapsUrl, preview.imageUrl);
-          return preview.imageUrl;
+          await writeStoredPreview(bucket, id, cleanMapsUrl, freshImage);
+          return freshImage;
         }
       }
       await writePreviewFailure(db, cached, id, cleanMapsUrl, preview.status);
       if (preview.error) console.warn("[place previews] Google metadata unavailable:", preview.error);
-      return "";
+      return storedMatches ? stored : { ok: false };
     } catch (error) {
       await writePreviewFailure(db, cached, id, cleanMapsUrl, 0);
       console.warn("[place previews] Google metadata request failed:", error?.name || "Error", error?.message || "unknown error");
-      return "";
+      return storedMatches ? stored : { ok: false };
     }
   })();
   PREVIEW_IN_FLIGHT.set(cacheKey, promise);
@@ -232,4 +313,18 @@ export async function resolveGooglePreview(db, id, mapsUrl) {
   } finally {
     PREVIEW_IN_FLIGHT.delete(cacheKey);
   }
+}
+
+/**
+ * Resolve one place's current Google preview URL.
+ * Kept for callers that only need to know whether a photo exists.
+ * @param {object} db - D1 database binding.
+ * @param {string} id - App place ID.
+ * @param {string} mapsUrl - Google Maps URL for that place.
+ * @param {object} [bucket] - R2 MEDIA binding.
+ * @returns {Promise<string>} Working image URL, a stored-object marker, or an empty string.
+ */
+export async function resolveGooglePreview(db, id, mapsUrl, bucket) {
+  const image = await resolveGooglePreviewImage(db, id, mapsUrl, bucket);
+  return image?.ok ? "stored" : "";
 }

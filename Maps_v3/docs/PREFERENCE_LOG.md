@@ -5584,3 +5584,8 @@ and this log.
 - Async content uses the existing shimmer skeleton, sized to the card it replaces. Home prayer, nearby places, and community events no longer show "Loading…" text or an empty rail.
 - The first two home place photos load eagerly. Later carousel photos, review photos, and profile review photos stay lazy. The place-detail banner still shows the category thumbnail immediately and crossfades the Google photo over it.
 - Reduced motion keeps the skeleton in place and stops the shimmer.
+
+### 2026-11-28 — Cached place preview images
+
+- Store each Google link-preview image in the existing `MEDIA` R2 bucket at `place-previews/{placeId}`.
+- Serve that object from `/api/place-preview`. Refresh it from Google only after 30 days, and keep the stored image when Google rate-limits or revokes the old URL.

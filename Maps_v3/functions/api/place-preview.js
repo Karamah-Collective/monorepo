@@ -6,7 +6,7 @@
  * only image bytes.
  */
 import { allowedOrigin } from "../_shared.js";
-import { fetchGooglePreviewBytes, googleMapsLinkForPlace, resolveGooglePreview } from "../_google-preview.js";
+import { googleMapsLinkForPlace, resolveGooglePreviewImage } from "../_google-preview.js";
 
 const PLACE_ID_RE = /^[a-z0-9]{6}$/i;
 
@@ -42,8 +42,7 @@ export async function onRequestGet({ request, env }) {
     const id = new URL(request.url).searchParams.get("id") || "";
     if (!PLACE_ID_RE.test(id)) return empty(request);
     const mapsUrl = await googleMapsLinkForPlace(env.DB, id);
-    const imageUrl = mapsUrl ? await resolveGooglePreview(env.DB, id, mapsUrl) : "";
-    const image = imageUrl ? await fetchGooglePreviewBytes(imageUrl) : null;
+    const image = mapsUrl ? await resolveGooglePreviewImage(env.DB, id, mapsUrl, env.MEDIA) : null;
     if (!image?.ok) return empty(request);
     return imageResponse(image.bytes, image.contentType, request);
   } catch {

@@ -95,6 +95,70 @@ test("backs off a rate-limited Google preview instead of retrying on every reque
   }
 });
 
+test("serves a stored preview without calling Google while the object is fresh", async () => {
+  const originalFetch = globalThis.fetch;
+  const mapsUrl = "https://maps.google.com/?cid=stored";
+  const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0x11]);
+  let fetchCount = 0;
+  const bucket = {
+    async get() {
+      return {
+        httpMetadata: { contentType: "image/jpeg" },
+        customMetadata: { storedAt: new Date().toISOString(), mapsUrl, contentType: "image/jpeg" },
+        arrayBuffer: async () => jpeg.buffer.slice(jpeg.byteOffset, jpeg.byteOffset + jpeg.byteLength),
+      };
+    },
+    async put() { throw new Error("fresh object should not be rewritten"); },
+  };
+  const db = { prepare() { return { bind() { return { first: async () => ({ google_info: JSON.stringify({ mapsUrl }) }), run: async () => {} }; } }; } };
+  globalThis.fetch = async () => { fetchCount += 1; return new Response("should not fetch", { status: 500 }); };
+  try {
+    const image = await onPlacePreviewGet({
+      request: new Request("https://maps.karamahcollective.com/api/place-preview?id=8k2rzi"),
+      env: { DB: db, MEDIA: bucket },
+    });
+    assert.equal(image.status, 200);
+    assert.equal(image.headers.get("Content-Type"), "image/jpeg");
+    assert.deepEqual(new Uint8Array(await image.arrayBuffer()), jpeg);
+    assert.equal(fetchCount, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("keeps the stored preview when Google rate-limits a refresh", async () => {
+  const originalFetch = globalThis.fetch;
+  const mapsUrl = "https://maps.google.com/?cid=stale-stored";
+  const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0x22]);
+  let fetchCount = 0;
+  const bucket = {
+    async get() {
+      return {
+        httpMetadata: { contentType: "image/jpeg" },
+        customMetadata: { storedAt: "2020-01-01T00:00:00.000Z", mapsUrl, contentType: "image/jpeg" },
+        arrayBuffer: async () => jpeg.buffer.slice(jpeg.byteOffset, jpeg.byteOffset + jpeg.byteLength),
+      };
+    },
+    async put() {},
+  };
+  const db = { prepare() { return { bind() { return { first: async () => ({ google_info: JSON.stringify({ previewMapsUrl: mapsUrl, mapsUrl }) }), run: async () => {} }; } }; } };
+  globalThis.fetch = async () => {
+    fetchCount += 1;
+    return new Response("Rate limited", { status: 429, headers: { "Content-Type": "text/html" } });
+  };
+  try {
+    const image = await onPlacePreviewGet({
+      request: new Request("https://maps.karamahcollective.com/api/place-preview?id=8k2rzi"),
+      env: { DB: db, MEDIA: bucket },
+    });
+    assert.equal(image.status, 200);
+    assert.deepEqual(new Uint8Array(await image.arrayBuffer()), jpeg);
+    assert.equal(fetchCount, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("uses a fresh image cache and replaces a revoked Google preview URL", async () => {
   const originalFetch = globalThis.fetch;
   const mapsUrl = "https://maps.google.com/?cid=1";
