@@ -37,12 +37,36 @@ function empty(request, status = 404) {
  * @returns {Promise<Response>} Image bytes, or an empty response when no photo is available.
  */
 export async function onRequestGet({ request, env }) {
+  const url = new URL(request.url);
+  const debug = url.searchParams.get("debug") === "1";
   try {
     if (!env.DB) return empty(request, 503);
-    const id = new URL(request.url).searchParams.get("id") || "";
+    const id = url.searchParams.get("id") || "";
     if (!PLACE_ID_RE.test(id)) return empty(request);
     const mapsUrl = await googleMapsLinkForPlace(env.DB, id);
+    let stored = null;
+    let storedError = "";
+    if (debug && env.MEDIA?.get) {
+      try {
+        stored = await env.MEDIA.get(`place-previews/${id.toLowerCase()}`);
+      } catch (error) {
+        storedError = error?.message || "r2 get failed";
+      }
+    }
     const image = mapsUrl ? await resolveGooglePreviewImage(env.DB, id, mapsUrl, env.MEDIA) : null;
+    if (debug) {
+      return new Response(JSON.stringify({
+        hasDb: Boolean(env.DB),
+        hasMedia: Boolean(env.MEDIA),
+        mapsUrl: Boolean(mapsUrl),
+        stored: Boolean(stored),
+        storedType: stored?.httpMetadata?.contentType || "",
+        storedError,
+        image: Boolean(image?.ok),
+      }), {
+        headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+      });
+    }
     if (!image?.ok) return empty(request);
     return imageResponse(image.bytes, image.contentType, request);
   } catch {
