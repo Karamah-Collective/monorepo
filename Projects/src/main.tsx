@@ -6,6 +6,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { useTranslation } from "react-i18next";
 import queryClient from "@/query-client";
+import { syncOpenBoard } from "@/store/project";
 import "@/index.css";
 import { useAuth } from "@/components/providers/auth-provider/hooks/use-auth";
 import { SequenceHint } from "./components/shortcuts/sequence-hint";
@@ -21,6 +22,7 @@ import { routeTree } from "./routeTree.gen";
 // Capture a pricing-page `?checkout=<plan>-<interval>` deep link before the
 // router runs and strips it across the sign-up → onboarding redirect chain.
 captureCheckoutIntent();
+syncOpenBoard(queryClient);
 
 console.log(`
                      ////////  

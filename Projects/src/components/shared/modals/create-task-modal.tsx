@@ -89,7 +89,7 @@ type CreateTaskModalProps = {
   instant?: boolean;
 };
 
-type Priority = "no-priority" | "low" | "medium" | "high" | "urgent";
+type Priority = "p1" | "p2" | "p3";
 
 type LabelColor =
   | "gray"
@@ -216,7 +216,7 @@ function CreateTaskModalContent({
   const [title, setTitle] = useState("");
   const titleRef = useAutoGrowTextarea(title);
   const [description, setDescription] = useState("");
-  const [priority, setPriority] = useState<Priority>("no-priority");
+  const [priority, setPriority] = useState<Priority>("p3");
   const [assigneeId, setAssigneeId] = useState("");
   const [startDate, setStartDate] = useState<Date | undefined>(undefined);
   const [dueDate, setDueDate] = useState<Date | undefined>(undefined);
@@ -388,7 +388,7 @@ function CreateTaskModalContent({
   const hasUnsavedChanges = Boolean(
     title.trim() ||
     description.trim() ||
-    priority !== "no-priority" ||
+    priority !== "p3" ||
     assigneeId ||
     startDate ||
     dueDate ||
@@ -592,7 +592,7 @@ function CreateTaskModalContent({
       if (createMore) {
         setTitle("");
         setDescription("");
-        setPriority("no-priority");
+        setPriority("p3");
         setAssigneeId("");
         setStartDate(undefined);
         setDueDate(undefined);
@@ -628,7 +628,7 @@ function CreateTaskModalContent({
 
   const priorityOptions = useMemo(
     () =>
-      (["no-priority", "low", "medium", "high", "urgent"] as const).map(
+      (["p1", "p2", "p3"] as const).map(
         (value) => ({
           value,
           label: t(`tasks:priority.${value}`),
@@ -943,7 +943,7 @@ function CreateTaskModalContent({
                     type="button"
                     className={cn(
                       "flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors border border-border hover:bg-accent/50",
-                      priority !== "no-priority"
+                      priority !== "p3"
                         ? "bg-accent/30 text-foreground"
                         : "text-muted-foreground",
                     )}

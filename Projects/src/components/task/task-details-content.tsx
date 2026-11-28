@@ -14,6 +14,7 @@ import TaskDescription from "./task-description";
 import TaskRelations from "./task-relations";
 import TaskSubtasks from "./task-subtasks";
 import TaskTitle from "./task-title";
+import { TaskWorkFields } from "./task-work-fields";
 
 type TaskDetailsContentProps = {
   taskId: string | undefined;
@@ -78,6 +79,7 @@ export default function TaskDetailsContent({
       {properties}
 
       <TaskDescription taskId={taskId} />
+      {taskId ? <TaskWorkFields taskId={taskId} /> : null}
 
       <div className="mt-6 flex flex-col gap-6">
         {task && (

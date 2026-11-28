@@ -224,7 +224,8 @@ second migration adds saved views, notifications, watchers, time entries,
 custom fields, templates, and webhook configuration. The third migration adds
 per-member read/write grants and task visibility scopes. Migrations 0004 through
 0006 add workspace access and invitation overrides; 0007 adds the `medium`
-task-priority value used by the Projects board.
+task-priority value used by the Projects board. Migration 0010 adds the In
+review status, P1/P2/P3 priorities, Drive links, and estimated hours.
 Forms data is authoritative only in forms-db. The project backfill is copy-only
 and never deletes source rows. For the dedicated Projects database run:
 
@@ -238,7 +239,7 @@ does not populate Wrangler's migration ledger, so do not replay the full
 migration directory against that database:
 
 ```powershell
-npx wrangler d1 execute karamah-projects-db --remote --file Maps/project-migrations/0007_task_priority_medium.sql --config Maps/wrangler.toml --yes
+npx wrangler d1 execute karamah-projects-db --remote --file Maps/project-migrations/0010_dashboard_workflow.sql --config Maps/wrangler.toml --yes
 ```
 
 Do not apply 0052 to a new Projects database; it is retained only for

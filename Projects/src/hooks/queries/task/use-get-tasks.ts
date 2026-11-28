@@ -1,6 +1,11 @@
 import { useState } from "react";
-import { markBoardCacheChanged } from "@/lib/board-cache-version";
+import {
+  getBoardCacheVersion,
+  markBoardCacheChanged,
+} from "@/lib/board-cache-version";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { publishBoardToProjectStore } from "@/store/project";
+import type { ProjectWithTasks } from "@/types/project";
 import getTasks from "@/fetchers/task/get-tasks";
 
 export function useGetTasks(projectId: string) {
@@ -12,6 +17,11 @@ export function useGetTasks(projectId: string) {
     queryFn: async ({ signal }) => {
       setProgress(undefined);
       markBoardCacheChanged(queryClient, projectId);
+      const versionAtFetchStart = getBoardCacheVersion(
+        queryClient,
+        projectId,
+        "",
+      );
       const hasCachedBoard = !!queryClient.getQueryData(["tasks", projectId]);
       let invalidated = false;
       const unsubscribe = hasCachedBoard
@@ -50,9 +60,31 @@ export function useGetTasks(projectId: string) {
             }
           });
       try {
-        return await getTasks(projectId, signal, (board) => {
-          if (!hasCachedBoard) setProgress(board);
+        const board = await getTasks(projectId, signal, (progress) => {
+          if (!hasCachedBoard) {
+            setProgress(progress);
+            publishBoardToProjectStore(projectId, progress);
+          }
         });
+        // A mutation or realtime event during this fetch is newer than the
+        // pages we just assembled. Keep that cache and ask for another pass.
+        if (
+          getBoardCacheVersion(queryClient, projectId, "") !==
+          versionAtFetchStart
+        ) {
+          const current = queryClient.getQueryData<ProjectWithTasks>([
+            "tasks",
+            projectId,
+          ]);
+          queueMicrotask(() => {
+            if (signal.aborted) return;
+            void queryClient.invalidateQueries({
+              queryKey: ["tasks", projectId],
+            });
+          });
+          if (current) return current;
+        }
+        return board;
       } catch (error) {
         unsubscribe();
         throw error;

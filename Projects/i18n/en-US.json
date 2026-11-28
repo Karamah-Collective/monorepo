@@ -2081,7 +2081,7 @@
 			"invalidFormat": "Invalid import file format",
 			"noFileDropped": "No file was dropped",
 			"notJsonFile": "Please upload a JSON file",
-			"exportDescription": "Download every task in this project as a file.",
+			"exportDescription": "Download every task in this project as a CSV file. It opens in Google Sheets.",
 			"export": "Export",
 			"importDescription": "Add tasks from a file you exported earlier.",
 			"import": "Import"
@@ -2771,6 +2771,11 @@
 	"tasks": {
 		"checklistProgress": "{{completed}} of {{total}} checklist items completed",
 		"title": "Tasks",
+		"workFields": {
+			"drive": "Drive link",
+			"hours": "Estimated hours",
+			"saveError": "The task fields could not be saved."
+		},
 		"status": {
 			"label": "Status",
 			"to-do": "To Do",
@@ -2782,11 +2787,14 @@
 		},
 		"priority": {
 			"label": "Priority",
-			"no-priority": "No priority",
-			"low": "Low",
-			"medium": "Medium",
-			"high": "High",
-			"urgent": "Urgent"
+			"no-priority": "P3",
+			"p1": "P1",
+			"p2": "P2",
+			"p3": "P3",
+			"low": "P3",
+			"medium": "P2",
+			"high": "P1",
+			"urgent": "P1"
 		},
 		"view": {
 			"board": "Board",
@@ -3453,6 +3461,11 @@
 				"loadError": "Projects couldn't be loaded.",
 				"tasks_one": "{{count}} task",
 				"tasks_other": "{{count}} tasks"
+			},
+			"workload": {
+				"title": "Open, overdue, due this week",
+				"loadError": "Workload counts couldn't be loaded.",
+				"empty": "No open tasks in this workspace."
 			},
 			"activity": {
 				"title": "Activity",

@@ -13,3 +13,4 @@ database_id = "a52a5509-eabd-44a1-979c-c4491e3ca1a8"
 [[d1_databases]]
 binding = "PROJECTS_DB"
 database_name = "karamah-projects-db"
+database_id = "6c48dbaa-e83a-46f8-aa89-8131f7e5a12c"

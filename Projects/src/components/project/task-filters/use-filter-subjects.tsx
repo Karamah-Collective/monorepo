@@ -22,7 +22,7 @@ import { MemberFilterAvatar } from "./member-filter-avatar";
 import { operatorLabels } from "./operator-labels";
 import type { TaskFilterOptions } from "./use-task-filter-options";
 
-const PRIORITIES = ["urgent", "high", "medium", "low"];
+const PRIORITIES = ["p1", "p2", "p3"];
 
 type UseFilterSubjectsInput = {
   controls: TaskFilterControls;

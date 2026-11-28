@@ -10,7 +10,7 @@ import { getPriorityIcon } from "@/lib/priority";
 import type { OptionMenuItem } from "@/components/common/option-menu/option-menu-item";
 import type { BulkActions } from "./use-bulk-actions";
 
-const PRIORITIES = ["urgent", "high", "medium", "low", "no-priority"];
+const PRIORITIES = ["p1", "p2", "p3"];
 
 export function useBulkOptions(actions: BulkActions) {
   const { t } = useTranslation();

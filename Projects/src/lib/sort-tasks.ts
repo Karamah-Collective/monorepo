@@ -16,9 +16,12 @@ export type SortConfig = {
 };
 
 const priorityOrder: Record<string, number> = {
-  urgent: 4,
+  p1: 3,
+  urgent: 3,
   high: 3,
+  p2: 2,
   medium: 2,
+  p3: 1,
   low: 1,
 };
 

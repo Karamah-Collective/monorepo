@@ -258,7 +258,7 @@ async function setupLocalAdminDatabase() {
   await runLocal(["--command", "CREATE TABLE IF NOT EXISTS admin_local_migrations (name TEXT PRIMARY KEY)"], adminDatabase);
   const [applied] = await runLocal(["--command", "SELECT name FROM admin_local_migrations"], adminDatabase);
   const done = new Set(applied.results.map((row) => row.name));
-  for (const migrationName of ["0050_admin_database_schema.sql", "0051_remove_forms_from_admin_database.sql", "0053_projects_role_baseline.sql"]) {
+  for (const migrationName of ["0050_admin_database_schema.sql", "0020_website_manarah_name.sql", "0051_remove_forms_from_admin_database.sql", "0053_projects_role_baseline.sql"]) {
     if (done.has(migrationName)) continue;
     const migration = await readFile(path.join(root, "migrations", migrationName), "utf8");
     await executeSql(migration, adminDatabase);
@@ -276,7 +276,7 @@ async function setupLocalProjectsDatabase() {
     return new Set((columns.results || []).map((column) => `project_invitations.${column.name}`));
   };
   let known = await collectProjectInvitationColumns();
-  for (const migrationName of ["0001_project_workspace.sql", "0002_project_productivity.sql", "0003_project_member_permissions.sql", "0004_workspace_access.sql", "0005_external_project_invitations.sql", "0006_project_invitation_overrides.sql", "0007_task_priority_medium.sql", "0008_notification_preferences.sql", "0009_custom_field_metadata.sql"]) {
+  for (const migrationName of ["0001_project_workspace.sql", "0002_project_productivity.sql", "0003_project_member_permissions.sql", "0004_workspace_access.sql", "0005_external_project_invitations.sql", "0006_project_invitation_overrides.sql", "0007_task_priority_medium.sql", "0008_notification_preferences.sql", "0009_custom_field_metadata.sql", "0010_dashboard_workflow.sql"]) {
     if (done.has(migrationName)) continue;
     let migration = await readFile(path.join(root, "project-migrations", migrationName), "utf8");
     migration = migration.replace(/ALTER\s+TABLE\s+(\w+)\s+ADD\s+COLUMN\s+(\w+)[^;]+;/gi, (statement, table, column) => {
@@ -330,7 +330,7 @@ async function cleanEmptyLegacyProjectShell() {
 
 const ADMIN_MIGRATIONS = new Set([
   "0009_website_data.sql", "0011_link_hub.sql", "0012_link_hub_content.sql", "0013_link_hub_card_overrides.sql",
-  "0014_link_hub_optional_copy.sql", "0015_link_hub_socials.sql", "0021_forms.sql", "0022_form_share_codes.sql",
+  "0014_link_hub_optional_copy.sql", "0015_link_hub_socials.sql", "0020_website_manarah_name.sql", "0021_forms.sql", "0022_form_share_codes.sql",
   "0023_shorten_form_share_codes.sql", "0024_form_share_code_aliases.sql", "0025_admin_roles.sql",
   "0026_granular_admin_roles.sql", "0027_weekly_report_subscribers.sql", "0028_weekly_report_mode.sql",
   "0029_access_foundation.sql", "0030_form_collaborators.sql", "0031_member_profiles.sql", "0032_analytics_snapshots.sql",

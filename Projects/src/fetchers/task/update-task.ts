@@ -21,6 +21,8 @@ async function updateTask(taskId: string, task: Task) {
       priority: (task.priority === "no-priority" ? "normal" : task.priority || "normal") as UpdateTaskPriority,
       startDate: task.startDate?.toString(),
       dueDate: task.dueDate?.toString(),
+      driveUrl: task.driveUrl || "",
+      estimatedHours: task.estimatedHours ?? null,
       position: task.position ?? 0,
       projectId: task.projectId,
       expectedRevision: task.revision,

@@ -3,6 +3,9 @@ import { cn } from "@/lib/cn";
 const MARKS = [3, 7, 11];
 
 const FILLED: Record<string, number> = {
+  p3: 1,
+  p2: 2,
+  p1: 3,
   low: 1,
   medium: 2,
   high: 3,
@@ -16,7 +19,7 @@ type PriorityGlyphProps = {
 
 export function PriorityGlyph({ priority, className }: PriorityGlyphProps) {
   const filled = FILLED[priority ?? ""] ?? 0;
-  const urgent = priority === "urgent";
+  const urgent = priority === "urgent" || priority === "p1";
 
   return (
     <svg

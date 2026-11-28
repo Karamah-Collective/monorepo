@@ -19,11 +19,20 @@ export function ExportTasksRow({ project }: ExportTasksRowProps) {
     const loadingToast = toast.loading(t("settings:tasksImportExport.exporting"));
     try {
       const exportData = await exportTasks(project.id);
-      const blob = new Blob([JSON.stringify(exportData, null, 2)], {
-        type: "application/json",
-      });
+      const tasks = Array.isArray(exportData.tasks) ? exportData.tasks : [];
+      const header = ["number", "title", "status", "priority", "assignee", "due", "drive", "hours", "description"];
+      const lines = [header.join(",")];
+      for (const task of tasks) {
+        const row = task as Record<string, unknown>;
+        const assignee = row.assigneeEmail || row.userId || "";
+        lines.push([row.number, row.title, row.status, row.priority, assignee, row.dueDate, row.driveUrl, row.estimatedHours, row.description].map((value) => {
+          const text = String(value ?? "");
+          return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+        }).join(","));
+      }
+      const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
 
-      saveAs(blob, `${project.slug}-tasks-export.json`);
+      saveAs(blob, `${project.slug}-tasks-export.csv`);
 
       toast.dismiss(loadingToast);
       toast.success(t("settings:tasksImportExport.exportSuccess"), {

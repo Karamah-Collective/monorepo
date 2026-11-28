@@ -18,7 +18,7 @@ type TaskPriorityPopoverProps = {
   children: React.ReactNode;
 };
 
-const priorities = ["no-priority", "low", "medium", "high", "urgent"];
+const priorities = ["p1", "p2", "p3"];
 
 export default function TaskPriorityPopover({
   task,

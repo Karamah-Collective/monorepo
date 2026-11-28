@@ -211,7 +211,7 @@ export default function TaskCardContextMenuContent({
               {getPriorityIcon("no-priority")}
               <span>{getPriorityLabel("no-priority")}</span>
             </ContextMenuCheckboxItem>
-            {["low", "medium", "high", "urgent"].map((priority) => (
+            {["p1", "p2", "p3"].map((priority) => (
               <ContextMenuCheckboxItem
                 key={priority}
                 checked={task.priority === priority}

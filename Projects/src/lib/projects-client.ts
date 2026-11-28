@@ -80,6 +80,9 @@ export function toProjectsProject(value: unknown): Record<string, unknown> | nul
       completionPercentage: 0,
       totalTasks: Number(source.taskCount || 0),
       dueDate: null,
+      open: 0,
+      overdue: 0,
+      dueThisWeek: 0,
     },
     archivedTasks: Array.isArray(source.archivedTasks) ? source.archivedTasks : [],
     plannedTasks: Array.isArray(source.plannedTasks) ? source.plannedTasks : [],
@@ -105,7 +108,9 @@ export function toProjectsTask(value: unknown): Record<string, unknown> {
     source.userEmail ??
     assignee?.email ??
     null;
-  const priority = String(source.priority || "no-priority");
+  const rawPriority = String(source.priority || "p3");
+  const legacyPriority: Record<string, string> = { urgent: "p1", high: "p1", medium: "p2", normal: "p3", low: "p3", "no-priority": "p3" };
+  const priority = legacyPriority[rawPriority] || rawPriority;
   return {
     ...source,
     id: source.id,
@@ -119,9 +124,11 @@ export function toProjectsTask(value: unknown): Record<string, unknown> {
     title: source.title || "Untitled task",
     description: source.description ?? "",
     status: source.status || source.statusCategory || "inbox",
-    priority: priority === "normal" ? "no-priority" : priority,
+    priority,
     startDate: source.startDate ?? source.startAt ?? null,
     dueDate: source.dueDate ?? source.dueAt ?? null,
+    driveUrl: source.driveUrl ?? source.drive_url ?? "",
+    estimatedHours: source.estimatedHours ?? source.estimated_hours ?? null,
     createdAt: source.createdAt ?? null,
     columnId: source.columnId ?? source.column_id ?? null,
     assigneeName: source.assigneeName ?? assignee?.name ?? null,
@@ -585,6 +592,13 @@ async function invoke(path: string[], method: string, args: ProjectsArgs): Promi
   }
 
   if (path[0] === "task" && path[1] === "assigned" && method === "GET") return response(await workspaceTasks(args));
+  if (path[0] === "task" && path[1] === "overview" && method === "GET") {
+    return response(await adminCall("project-workspace-overview", args, { workspaceId: clean(queryValue(args, "workspaceId")) }));
+  }
+  if (path[0] === "task" && path[1] === "export-csv" && method === "GET") {
+    const result = await adminCall("project-workspace-overview", args, { workspaceId: clean(queryValue(args, "workspaceId")) });
+    return response(result.error ? result : { csv: result.csv || "" });
+  }
   if (path[0] === "task" && path[1] === "tasks" && method === "GET") return response(await boardResponse(id || "", args));
   if (path[0] === "task" && path[1] === "by-ticket-id" && path.length === 3 && method === "GET") {
     const result = await adminCall("project-task-by-ticket", args, {
@@ -750,23 +764,29 @@ async function invoke(path: string[], method: string, args: ProjectsArgs): Promi
   if (path[0] === "label" && path[1] === "workspace" && method === "GET") return response(await workspaceLabels(args));
   if (path[0] === "label" && path[2] === "task" && ["PUT", "POST"].includes(method)) {
     const result = await adminCall("project-label-attach", args, { labelId: id }, "POST");
-    return response(result);
+    return response(result.error ? result : toProjectsLabel({ ...(result.label || result), taskId: bodyValue(args, "taskId") }));
   }
   if (path[0] === "label" && path[2] === "task" && method === "DELETE") {
     const result = await adminCall("project-label-detach", args, { labelId: id }, "POST");
-    return response(result);
+    return response(result.error ? result : toProjectsLabel({ ...(result.label || { id }), taskId: bodyValue(args, "taskId") }));
   }
   if (path[0] === "label" && path[1] === "task" && method === "GET") {
     const result = await adminCall("project-task-get", args, { id }, "GET");
     return response(result.error ? result : resultCollection(result, "labels").map(toProjectsLabel));
   }
-  if (path[0] === "label" && path[1] === "task" && method === "POST") return response(await adminCall("project-label-attach", args, {}, "POST"));
-  if (path[0] === "label" && path[1] === "task" && method === "DELETE") return response(await adminCall("project-label-detach", args, {}, "POST"));
+  if (path[0] === "label" && path[1] === "task" && method === "POST") {
+    const result = await adminCall("project-label-attach", args, {}, "POST");
+    return response(result.error ? result : toProjectsLabel({ ...(result.label || result), taskId: bodyValue(args, "taskId") }));
+  }
+  if (path[0] === "label" && path[1] === "task" && method === "DELETE") {
+    const result = await adminCall("project-label-detach", args, {}, "POST");
+    return response(result.error ? result : toProjectsLabel({ ...(result.label || result), taskId: bodyValue(args, "taskId") }));
+  }
   if (path[0] === "label" && path.length === 1 && method === "POST") {
     const source = args.json || {};
     const action = source.taskId ? "project-label-attach" : "project-label-save";
     const result = await adminCall(action, args, {}, "POST");
-    return response(result.error ? result : toProjectsLabel(result.label || result));
+    return response(result.error ? result : toProjectsLabel({ ...(result.label || result), taskId: source.taskId }));
   }
   if (path[0] === "label" && path.length === 2 && ["PUT", "PATCH"].includes(method)) {
     const result = await adminCall("project-label-save", args, { id }, "POST");
@@ -905,7 +925,16 @@ async function invoke(path: string[], method: string, args: ProjectsArgs): Promi
     return response({ billingEnabled: false, foundingFree: false, plan: null, status: null, billingInterval: null, seats: 1, currentPeriodEnd: null, canceledAt: null, hasCustomer: false, trialEndsAt: null });
   }
   if (path[0] === "billing" && method === "POST") return response({ error: "Billing is managed outside the Projects workspace." }, 501);
-  if (path[0] === "calendar-feed" && path[1] === "project" && method === "GET") return response([]);
+  if (path[0] === "calendar-feed" && path[1] === "project" && method === "GET") {
+    const result = await adminCall("project-calendar-ics", args, { projectId });
+    if (result.error) return response(result);
+    return response([{ id: projectId, token: projectId, labelIds: [], timeZone: "Europe/Helsinki" }]);
+  }
+  if (path[0] === "calendar-feed" && path[2] === "calendar.ics" && method === "GET") {
+    const result = await adminCall("project-calendar-ics", args, { projectId: clean(path[1]) });
+    if (result.error) return response(result);
+    return new Response(String(result.ics || ""), { headers: { "content-type": "text/calendar; charset=utf-8" } });
+  }
   if (path[0] === "workflow-rule" && method === "GET") return response([]);
   if (path[0] === "github-integration" || path[0] === "gitlab-integration" || path[0] === "gitea-integration") {
     if (method === "GET") return response(null);

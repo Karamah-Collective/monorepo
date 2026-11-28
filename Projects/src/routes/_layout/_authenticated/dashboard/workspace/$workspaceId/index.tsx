@@ -9,6 +9,7 @@ import { ActivityFeed } from "@/components/home/activity-feed";
 import { getDayPart } from "@/components/home/day-part";
 import { HomeProjects } from "@/components/home/home-projects";
 import { UpNext } from "@/components/home/up-next";
+import { WorkloadCounts } from "@/components/home/workload-counts";
 import { WeekStrip } from "@/components/home/week-strip";
 import PageTitle from "@/components/page-title";
 import CreateProjectModal from "@/components/shared/modals/create-project-modal";
@@ -118,6 +119,7 @@ function RouteComponent() {
                   workspaceId={workspaceId}
                   onCreateProject={openCreateProject}
                 />
+                <WorkloadCounts workspaceId={workspaceId} />
               </div>
               <ActivityFeed workspaceId={workspaceId} />
             </div>

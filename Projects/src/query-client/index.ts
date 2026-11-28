@@ -2,6 +2,7 @@ import * as Sentry from "@sentry/react";
 import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 import { handleUnauthorized, isUnauthorizedError } from "@/lib/http-error";
 import { isForbiddenOrNotFound } from "@/lib/is-forbidden-or-not-found";
+import type { ProjectWithTasks } from "@/types/project";
 
 // TanStack raises these before any fetcher-level message exists; CORS rejections
 // from the browser also surface here. Used both to skip auto-retry and to tag
@@ -77,8 +78,12 @@ const queryClient = new QueryClient({
   }),
   defaultOptions: {
     queries: {
+      // Mutations invalidate active lists. Without this, an open board,
+      // activity feed, or property panel stays on the pre-edit snapshot
+      // until the next mount or a manual refresh.
       refetchOnWindowFocus: false,
       refetchOnMount: false,
+      staleTime: 0,
       retry: (failureCount, error) =>
         isNetworkError(error) ||
         isUnauthorizedError(error) ||
