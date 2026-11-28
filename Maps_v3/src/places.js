@@ -19,6 +19,7 @@ export let placesData = [];
 export let tagsData = {};
 export let eventsData = [];
 export let placesLoaded = false;
+let eventsLoaded = false;
 
 function _initStickyFormFooters() {
   document.querySelectorAll("#suggest-form, #event-form, #edit-form, #wish-form, #contact-form").forEach((form) => {
@@ -41,6 +42,7 @@ function _initStickyFormFooters() {
 _initStickyFormFooters();
 
 function publishPhoneData(status = "ready") {
+  eventsLoaded = status === "ready" || status === "error";
   window.HFPhoneData = {
     getPlaces: () => placesData,
     getEvents: () => eventsData,
@@ -240,6 +242,9 @@ function sortSubtags() {
   }
 }
 let _activePlaceSheetId = null;
+let _mapFocusPlaceId = null;
+let _mapFocusEventId = null;
+let _mapFocusToken = 0;
 let _activePlaceSheetReviewsListener = null;
 let _activePlaceSheetMediaListener = null;
 const _detailLocationMaps = { place: null, event: null };
@@ -380,8 +385,9 @@ function _loadDetailBanner(banner, place, placeholderCategory) {
     image.src = `/assets/placeholders/PNG/${filename}.png`;
     image.alt = "";
     image.setAttribute("aria-hidden", "true");
-    image.decoding = "async";
-    image.loading = "lazy";
+    image.decoding = "sync";
+    image.loading = "eager";
+    image.fetchPriority = "high";
     picture.append(source, image);
     return picture;
   });
@@ -390,28 +396,37 @@ function _loadDetailBanner(banner, place, placeholderCategory) {
     banner.setAttribute("aria-label", "No photo available");
     return;
   }
+  banner.setAttribute("aria-label", "Loading place photo");
 
   import("./place-media.js")
     .then(async ({ loadGooglePlacePreview, openPlacePhotoFromBanner }) => {
       const preview = await loadGooglePlacePreview(place);
+      if (!banner.isConnected) return;
       if (!preview?.src) {
         banner.setAttribute("aria-label", "No photo available");
         return;
       }
       const image = new Image();
-      image.className = "detail-banner-image";
+      image.className = "detail-banner-image detail-banner-image--photo";
       image.alt = "";
       image.setAttribute("aria-hidden", "true");
       image.decoding = "async";
+      image.referrerPolicy = "no-referrer";
       image.addEventListener("error", () => {
         if (banner.isConnected) banner.setAttribute("aria-label", "No photo available");
       }, { once: true });
       image.addEventListener("load", () => {
         if (!banner.isConnected) return;
-        banner.replaceChildren(image);
-        banner.classList.remove("detail-banner--placeholder");
-        banner.disabled = false;
-        banner.setAttribute("aria-label", category === "Events" ? "View event venue photo" : `View photos of ${place.name}`);
+        banner.append(image);
+        const reveal = () => {
+          if (!banner.isConnected) return;
+          banner.classList.add("detail-banner--photo");
+          banner.classList.remove("detail-banner--placeholder");
+          banner.disabled = false;
+          banner.setAttribute("aria-label", category === "Events" ? "View event venue photo" : `View photos of ${place.name}`);
+        };
+        if (isReduceMotionActive()) reveal();
+        else requestAnimationFrame(reveal);
         banner.addEventListener("click", (event) => {
           event.stopPropagation();
           void openPlacePhotoFromBanner(place, preview.src, banner).catch(() => {});
@@ -450,7 +465,7 @@ function _buildDetailContactPills({ phone, website, mapsUrl, eventUrl } = {}) {
   return row.childElementCount ? row : null;
 }
 
-function _createDetailLocationSection(name, latValue, lngValue) {
+function _createDetailLocationSection(name, latValue, lngValue, focus = {}) {
   if (!window.maplibregl || latValue == null || lngValue == null) return null;
   const lat = Number(latValue);
   const lng = Number(lngValue);
@@ -461,11 +476,25 @@ function _createDetailLocationSection(name, latValue, lngValue) {
   const label = document.createElement("div");
   label.className = "menu-section-label";
   label.textContent = "Location";
+  const frame = document.createElement("div");
+  frame.className = "detail-location-frame";
   const map = document.createElement("div");
   map.className = "pf-timeline-map detail-location-map";
   map.setAttribute("role", "region");
   map.setAttribute("aria-label", `Map showing ${name}`);
-  section.append(label, map);
+  const expand = document.createElement("button");
+  expand.type = "button";
+  expand.className = "detail-map-expand";
+  expand.setAttribute("aria-label", `Open ${name} on the map`);
+  expand.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>`;
+  expand.addEventListener("click", (event) => {
+    event.stopPropagation();
+    window.dispatchEvent(new CustomEvent(EVT.PHONE_MAP_FOCUS, {
+      detail: { lat, lng, name, placeId: focus.placeId || "", eventId: focus.eventId || "" },
+    }));
+  });
+  frame.append(map, expand);
+  section.append(label, frame);
   return { section, map, lat, lng, name };
 }
 
@@ -606,6 +635,10 @@ function _setActiveMarker(placeId) {
   if (el) el.classList.add("mk-selected");
 }
 
+function _focusedMarkerId() {
+  return _activePlaceSheetId || _mapFocusPlaceId || (_activeEventDetailId ? _activeEventPlaceId : null);
+}
+
 function _setActiveEventMarker(eventId) {
   document.querySelectorAll(".event-mk-wrap.event-mk-selected").forEach((el) => el.classList.remove("event-mk-selected"));
   if (eventId == null) return;
@@ -630,7 +663,7 @@ export function closePlaceSheet() {
   _activePlaceSheetId = null;
   clearPhoneWindowState();
   _placeSheetFromListScrollTop = null;
-  _setActiveMarker(null);
+  _setActiveMarker(_mapFocusPlaceId);
   placeSheetSnap.close();
   placeSheetScrim.classList.add("hide");
   _restorePlacesAfterPlaceClose(placesScrollTop);
@@ -2027,6 +2060,16 @@ function _setupClusterLayers(geojson) {
   map.on("click", "places-cluster-inner", _clusterClickHandler);
 
   // Unclustered dot click → open place popup (or close if already open)
+  map.on("click", (event) => {
+    const marker = event.originalEvent?.target?.closest?.(".place-mk-wrap, .event-mk-wrap, .maplibregl-marker");
+    if (marker) return;
+    _mapFocusPlaceId = null;
+    _mapFocusEventId = null;
+    if (!_activePlaceSheetId && !_activeEventDetailId) {
+      _setActiveMarker(null);
+      _setActiveEventMarker(null);
+    }
+  });
   map.on("click", "places-unclustered", (e) => {
     const feature = e.features?.[0];
     if (!feature) return;
@@ -2158,7 +2201,8 @@ export function addPlaceMarkers() {
   syncHomeMarker();
   // Markers were just rebuilt from scratch — re-apply the selected highlight
   // if a place sheet is currently open, since its old marker element is gone.
-  _setActiveMarker(_activeEventDetailId ? _activeEventPlaceId : _activePlaceSheetId);
+  _setActiveMarker(_focusedMarkerId());
+  if (_mapFocusEventId) _setActiveEventMarker(_mapFocusEventId);
   addEventOnlyMarkers();
   _renderedSavedMarkerStateKey = _savedMarkerStateKey();
 }
@@ -2348,7 +2392,7 @@ export function openPlaceSheet(place, { fromListScrollTop = null } = {}) {
   const inner = document.createElement("div");
   inner.className = "pp-inner";
   const locationPreview = isPhone()
-    ? _createDetailLocationSection(place.name || "this place", place.lat, place.lng)
+    ? _createDetailLocationSection(place.name || "this place", place.lat, place.lng, { placeId: place.id })
     : null;
 
   const banner = document.createElement("button");
@@ -4962,18 +5006,35 @@ function _buildEventSavedSection(key, label, items) {
   return _buildEventCityGroup(key, label, [...holder.children], "ev-saved-section");
 }
 
+function _eventSkeletonHTML(count = 4) {
+  return Array.from({ length: count }, (_, index) =>
+    `<div class="ev-overlay-card ev-overlay-card--skeleton" style="--i:${index}" aria-hidden="true"><span class="skel-bone"></span><span class="skel-bone"></span><span class="skel-bone"></span></div>`
+  ).join("");
+}
+
 function _renderEventsList({ animate = !_eventsOverlay?.classList.contains("hide") } = {}) {
   if (!_evFilteredList) return;
   const filtered = _filterEvents();
   const phoneCount = document.getElementById("phone-events-count");
   if (phoneCount) {
-    const countLabel = filtered.length
-      ? `${filtered.length} event${filtered.length === 1 ? "" : "s"}`
-      : "No events";
-    phoneCount.textContent = isPhone() ? countLabel : `${countLabel} nearby`;
+    const countLabel = !eventsLoaded
+      ? ""
+      : filtered.length
+        ? `${filtered.length} event${filtered.length === 1 ? "" : "s"}`
+        : "No events";
+    phoneCount.textContent = !eventsLoaded ? "" : isPhone() ? countLabel : `${countLabel} nearby`;
   }
 
   animateElementHeight(_eventsCard, () => {
+  if (!eventsLoaded) {
+    _evEmptyState.classList.add("hide");
+    _evFilteredList.setAttribute("aria-busy", "true");
+    if (!_evFilteredList.querySelector(".ev-overlay-card--skeleton")) {
+      _evFilteredList.innerHTML = _eventSkeletonHTML();
+    }
+    return;
+  }
+  _evFilteredList.setAttribute("aria-busy", "false");
   if (!filtered.length) {
     _evFilteredList.innerHTML = "";
     _evEmptyState.classList.remove("hide");
@@ -5285,6 +5346,53 @@ function _eventPlaceAndCoords(ev) {
   return { place, lat: Number.isFinite(lat) ? lat : null, lng: Number.isFinite(lng) ? lng : null };
 }
 
+function _markMapFocusArrival() {
+  document.querySelectorAll(".mk-focus-arrive").forEach((element) => element.classList.remove("mk-focus-arrive"));
+  const marker = document.querySelector(".place-mk-wrap.mk-selected, .event-mk-wrap.event-mk-selected");
+  if (!marker) return;
+  marker.classList.add("mk-focus-arrive");
+  window.setTimeout(() => marker.classList.remove("mk-focus-arrive"), 360);
+}
+
+function _focusPhoneMap(event) {
+  if (!isPhone()) return;
+  const lat = Number(event.detail?.lat);
+  const lng = Number(event.detail?.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+  const placeId = event.detail?.placeId || null;
+  const eventId = event.detail?.eventId || null;
+  const token = ++_mapFocusToken;
+  _placeSheetFromListScrollTop = null;
+  closePlaceSheet();
+  closeEventDetail();
+  _mapFocusPlaceId = placeId;
+  _mapFocusEventId = eventId;
+  navigatePhonePage("map");
+  const reducedMotion = isReduceMotionActive();
+  window.setTimeout(() => {
+    if (token !== _mapFocusToken) return;
+    map.resize();
+    focusMapPoint([lng, lat], { method: "jumpTo", zoom: reducedMotion ? 16 : 12.6 });
+    if (reducedMotion) {
+      _setActiveMarker(_mapFocusPlaceId);
+      _setActiveEventMarker(_mapFocusEventId);
+      return;
+    }
+    window.setTimeout(() => {
+      if (token !== _mapFocusToken) return;
+      focusMapPoint([lng, lat], { method: "flyTo", zoom: 16, duration: 760, curve: 1.35, essential: true });
+      map.once("moveend", () => {
+        if (token !== _mapFocusToken) return;
+        _setActiveMarker(_mapFocusPlaceId);
+        _setActiveEventMarker(_mapFocusEventId);
+        _markMapFocusArrival();
+      });
+    }, 430);
+  }, 60);
+}
+
+window.addEventListener(EVT.PHONE_MAP_FOCUS, _focusPhoneMap);
+
 function closeEventDetail() {
   if (!_eventDetailEl || _eventDetailEl.classList.contains("shut")) return;
   _clearDetailLocationMap("event");
@@ -5299,8 +5407,8 @@ function closeEventDetail() {
   _eventDetailEl._hideTimeout = null;
   _eventDetailSnap.close();
   placeSheetScrim.classList.add("hide");
-  _setActiveMarker(_activePlaceSheetId);
-  _setActiveEventMarker(null);
+  _setActiveMarker(_mapFocusPlaceId);
+  _setActiveEventMarker(_mapFocusEventId);
   if (eventOnly) addEventOnlyMarkers();
   _eventDetailEl._hideTimeout = setTimeout(() => {
     _eventDetailEl.hidden = true;
@@ -5389,7 +5497,7 @@ export function openEventDetail(ev, { fromEventsPage = false } = {}) {
   _loadDetailBanner(_eventDetailBody.querySelector(".detail-banner"), place, "Events");
   if (eventContacts) _eventDetailBody.querySelector(".ev-detail-schedule")?.before(eventContacts);
   const locationPreview = isPhone()
-    ? _createDetailLocationSection(location || ev.title || "this event", lat, lng)
+    ? _createDetailLocationSection(location || ev.title || "this event", lat, lng, { placeId: place?.id || "", eventId: place ? "" : ev.id })
     : null;
   if (locationPreview) _eventDetailBody.querySelector(".ev-detail-schedule")?.after(locationPreview.section);
   const titleRow = _eventDetailBody.querySelector(".ev-detail-title-row");

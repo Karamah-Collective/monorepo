@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { normaliseAddedAt, _googlePreviewImage, onRequestPost } from "../functions/api/places.js";
+import { onRequestGet as onPlacePreviewGet } from "../functions/api/place-preview.js";
 import { allowedOrigin } from "../functions/_shared.js";
 
 test("normaliseAddedAt converts legacy Helsinki timestamps into sortable values", () => {
@@ -34,7 +35,8 @@ test("retries Google previews with browser headers when the social-preview agent
   const image = "https://lh3.googleusercontent.com/grass-cs/example=w900-h900-p-k-no";
   let browserRetry = false;
   let browserHeadersSent = false;
-  globalThis.fetch = async (_url, init) => {
+  globalThis.fetch = async (url, init) => {
+    if (String(url) === image) return new Response(Uint8Array.from([0xff, 0xd8, 0xff]), { headers: { "Content-Type": "image/jpeg" } });
     if (init.headers["User-Agent"].startsWith("facebookexternalhit/")) {
       return new Response("No preview", { status: 200, headers: { "Content-Type": "text/html" } });
     }
@@ -48,11 +50,11 @@ test("retries Google previews with browser headers when the social-preview agent
     const request = new Request("https://maps.karamahcollective.com/api/places?action=previews", {
       method: "POST",
       headers: { Origin: "https://manarah-v3.pages.dev", "Content-Type": "application/json" },
-      body: JSON.stringify({ links: [{ id: "place-1", url: "https://maps.google.com/?cid=1" }] }),
+      body: JSON.stringify({ links: [{ id: "8k2rzi", url: "https://maps.google.com/?cid=1" }] }),
     });
     const response = await onRequestPost({ request });
     assert.equal(response.headers.get("Access-Control-Allow-Origin"), "https://manarah-v3.pages.dev");
-    assert.equal((await response.json()).previews["place-1"], image);
+    assert.equal((await response.json()).previews["8k2rzi"], "/api/place-preview?id=8k2rzi");
     assert.equal(browserRetry, true);
     assert.equal(browserHeadersSent, true);
   } finally {
@@ -82,40 +84,63 @@ test("backs off a rate-limited Google preview instead of retrying on every reque
   const makeRequest = () => new Request("https://maps.karamahcollective.com/api/places?action=previews", {
     method: "POST",
     headers: { Origin: "https://manarah-v3.pages.dev", "Content-Type": "application/json" },
-    body: JSON.stringify({ links: [{ id: "place-2", url: mapsUrl }] }),
+    body: JSON.stringify({ links: [{ id: "8k2rzi", url: mapsUrl }] }),
   });
   try {
-    assert.equal((await (await onRequestPost({ request: makeRequest(), env: { DB: db } })).json()).previews["place-2"], "");
-    assert.equal((await (await onRequestPost({ request: makeRequest(), env: { DB: db } })).json()).previews["place-2"], "");
+    assert.equal((await (await onRequestPost({ request: makeRequest(), env: { DB: db } })).json()).previews["8k2rzi"], "");
+    assert.equal((await (await onRequestPost({ request: makeRequest(), env: { DB: db } })).json()).previews["8k2rzi"], "");
     assert.equal(fetchCount, 1, "one rate-limited attempt, then no request during backoff");
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
 
-test("uses a fresh D1 preview cache without calling Google", async () => {
+test("uses a fresh image cache and replaces a revoked Google preview URL", async () => {
   const originalFetch = globalThis.fetch;
-  let fetchCalled = false;
   const mapsUrl = "https://maps.google.com/?cid=1";
-  const image = "https://lh3.googleusercontent.com/grass-cs/example=w900-h900-p-k-no";
-  globalThis.fetch = async () => {
-    fetchCalled = true;
-    throw new Error("Google should not be called for a fresh cache hit");
+  const stale = "https://lh3.googleusercontent.com/grass-cs/stale=w900-h900-p-k-no";
+  const fresh = "https://lh3.googleusercontent.com/grass-cs/fresh=w900-h900-p-k-no";
+  const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0x00]);
+  const fetched = [];
+  let googleInfo = JSON.stringify({
+    previewMapsUrl: mapsUrl,
+    previewImageUrl: stale,
+    previewImageFetchedAt: new Date().toISOString(),
+  });
+  globalThis.fetch = async (url) => {
+    fetched.push(String(url));
+    if (String(url) === stale) return new Response("<html>forbidden</html>", { status: 403, headers: { "Content-Type": "text/html" } });
+    if (String(url) === fresh) return new Response(jpeg, { headers: { "Content-Type": "image/jpeg" } });
+    return new Response(`<meta property="og:image" content="${fresh}">`, { headers: { "Content-Type": "text/html" } });
   };
   const db = {
-    prepare() {
-      return { bind: () => ({ first: async () => ({ google_info: JSON.stringify({ previewMapsUrl: mapsUrl, previewImageUrl: image, previewImageFetchedAt: new Date().toISOString() }) }) }) };
+    prepare(sql) {
+      return {
+        bind(...args) {
+          if (sql.startsWith("SELECT google_info")) return { first: async () => ({ google_info: googleInfo }) };
+          if (sql.startsWith("SELECT maps_link")) return { first: async () => null };
+          return { run: async () => { googleInfo = args[0]; } };
+        },
+      };
     },
   };
   try {
     const request = new Request("https://maps.karamahcollective.com/api/places?action=previews", {
       method: "POST",
       headers: { Origin: "https://manarah-v3.pages.dev", "Content-Type": "application/json" },
-      body: JSON.stringify({ links: [{ id: "place-1", url: mapsUrl }] }),
+      body: JSON.stringify({ links: [{ id: "8k2rzi", url: mapsUrl }] }),
     });
     const response = await onRequestPost({ request, env: { DB: db } });
-    assert.equal((await response.json()).previews["place-1"], image);
-    assert.equal(fetchCalled, false);
+    assert.equal((await response.json()).previews["8k2rzi"], "/api/place-preview?id=8k2rzi");
+    assert.equal(JSON.parse(googleInfo).previewImageUrl, fresh);
+    const image = await onPlacePreviewGet({
+      request: new Request("https://maps.karamahcollective.com/api/place-preview?id=8k2rzi"),
+      env: { DB: db },
+    });
+    assert.equal(image.headers.get("Content-Type"), "image/jpeg");
+    assert.equal(image.headers.get("X-Content-Type-Options"), "nosniff");
+    assert.deepEqual(new Uint8Array(await image.arrayBuffer()), jpeg);
+    assert.ok(fetched.includes(fresh));
   } finally {
     globalThis.fetch = originalFetch;
   }

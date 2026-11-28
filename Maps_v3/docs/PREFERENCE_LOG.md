@@ -5566,3 +5566,21 @@ and this log.
   Profile content.
 - The Maps_v3 build treats `.well-known` as optional because the generated
   production branch intentionally omits that developer-only directory.
+
+### 2026-11-28 — Place banner images
+
+- Google rotates the Maps link-preview image URL. A cached URL then returns an HTML 403, and the browser blocks that response, so every place banner falls back to the placeholder.
+- Serve banner and gallery preview images from `/api/place-preview`. Confirm the cached Google URL still returns image bytes before using it, and replace it when Google has revoked it.
+- Keep the placeholder when neither the cached URL nor a fresh Maps preview returns an image.
+
+### 2026-11-28 — Banner reveal and minimap expand
+
+- Show the category thumbnail immediately when a place or event opens. Crossfade the Google banner over it when the photo arrives, and keep the thumbnail when no photo is available.
+- Each place and event minimap has an icon-only expand control in the top-right corner. It closes the detail sheet, opens that location on the phone map page, and keeps the existing enlarged pin highlight until another pin or the map background is tapped.
+- After the map page slides in, the camera flies from the surrounding area into the place, then the pin pops into its highlighted size. Reduced motion jumps directly to the place.
+
+### 2026-11-28 — Home and list loading
+
+- Async content uses the existing shimmer skeleton, sized to the card it replaces. Home prayer, nearby places, and community events no longer show "Loading…" text or an empty rail.
+- The first two home place photos load eagerly. Later carousel photos, review photos, and profile review photos stay lazy. The place-detail banner still shows the category thumbnail immediately and crossfades the Google photo over it.
+- Reduced motion keeps the skeleton in place and stops the shimmer.

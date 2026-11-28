@@ -876,12 +876,22 @@ function _homePlaces(places) {
 
 function _applyHomePlacePreview(card, id, imageUrl) {
   if (!imageUrl || card.querySelector(".phone-home-place-image")) return;
+  const cards = [...document.querySelectorAll("#phone-suggested-places .phone-home-place")];
+  const index = cards.indexOf(card);
+  const aboveFold = index >= 0 && index < 2;
   const image = document.createElement("img");
   image.className = "phone-home-place-image";
   image.alt = "";
   image.setAttribute("aria-hidden", "true");
-  image.loading = "lazy";
-  image.decoding = "async";
+  if (aboveFold) {
+    image.loading = "eager";
+    image.fetchPriority = "high";
+    image.decoding = "sync";
+  } else {
+    image.loading = "lazy";
+    image.decoding = "async";
+  }
+  image.referrerPolicy = "no-referrer";
   image.addEventListener("load", () => card.classList.remove("phone-home-place--preview-loading"), { once: true });
   image.addEventListener("error", () => {
     _homePlacePreviewCache.set(id, "");
@@ -922,13 +932,13 @@ function _loadHomePlacePreviews(places) {
   candidates.forEach(({ id }) => _homePlacePreviewPending.add(id));
   const load = async () => {
     const staticLinks = candidates.some(link => !link.url) ? await _getHomePlaceStaticMapLinks() : new Map();
-    const links = candidates.map(({ id, url }) => ({ id, url: url || staticLinks.get(id) || "" })).filter(link => link.url);
+    const links = candidates.map(({ id, url }) => ({ id, url: url || staticLinks.get(id) || "" })).filter(link => link.url || /^[a-z0-9]{6}$/i.test(link.id));
     if (!links.length) return;
     const response = await fetch("/api/places?action=previews", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ links }),
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(20000),
     });
     if (!response.ok) throw new Error("Place previews could not be loaded.");
     const { previews = {} } = await response.json();
@@ -1047,9 +1057,12 @@ function _updateHomeMiniMap(places) {
 
 function _safeHomePlacePreviewUrl(value) {
   try {
-    const url = new URL(value);
+    const url = new URL(value, window.location.origin);
     const host = url.hostname.toLowerCase();
-    return url.protocol === "https:" && ["dimg-pa.googleapis.com", "lh3.googleusercontent.com"].includes(host) ? url.toString() : "";
+    const sameOriginPreview = url.origin === window.location.origin && url.pathname === "/api/place-preview";
+    return sameOriginPreview || (url.protocol === "https:" && ["dimg-pa.googleapis.com", "lh3.googleusercontent.com"].includes(host))
+      ? url.toString()
+      : "";
   } catch {
     return "";
   }
@@ -1112,6 +1125,33 @@ async function _syncHomeLocation() {
   void _loadHomeSuggestions("");
 }
 
+const HOME_PLACE_SKELETON_COUNT = 4;
+const HOME_EVENT_SKELETON_COUNT = 3;
+
+function _homePlaceSkeletonHTML() {
+  return Array.from({ length: HOME_PLACE_SKELETON_COUNT }, () =>
+    `<div class="phone-home-place phone-home-place--skeleton" aria-hidden="true"><span class="skel-bone"></span><span class="skel-bone"></span></div>`
+  ).join("");
+}
+
+function _homeEventSkeletonHTML() {
+  return Array.from({ length: HOME_EVENT_SKELETON_COUNT }, () =>
+    `<div class="phone-home-event phone-home-event--skeleton" aria-hidden="true"><span class="skel-bone"></span><span class="skel-bone"></span><span class="skel-bone"></span></div>`
+  ).join("");
+}
+
+function _setPrayerSkeleton(loading) {
+  const state = document.getElementById("phone-prayer-state");
+  if (!state) return;
+  state.classList.toggle("phone-prayer-card--loading", loading);
+  state.setAttribute("aria-busy", loading ? "true" : "false");
+  state.querySelectorAll(".skel-bone, .phone-prayer-card-meta-separator").forEach((element) => {
+    if (element.classList.contains("phone-prayer-card-meta-separator")) element.hidden = loading;
+    else if (loading) element.setAttribute("aria-hidden", "true");
+    else element.removeAttribute("aria-hidden");
+  });
+}
+
 function _renderPrayer() {
   const snapshot = _prayerSnapshot;
   const welcome = document.querySelector(".phone-home-welcome");
@@ -1127,16 +1167,18 @@ function _renderPrayer() {
   const state = document.getElementById("phone-prayer-state");
   if (!currentName || !currentEndTime || !currentCountdown || !nextName || !nextTime || !countdown || !state) return;
   if (!snapshot) {
-    currentName.textContent = "Prayer times";
-    currentEndTime.textContent = "--:--";
-    currentCountdown.textContent = "Loading prayer times";
-    nextName.textContent = "Prayer times";
-    nextTime.textContent = "--:--";
-    countdown.textContent = "Loading prayer times";
+    currentName.textContent = "";
+    currentEndTime.textContent = "";
+    currentCountdown.textContent = "";
+    nextName.textContent = "";
+    nextTime.textContent = "";
+    countdown.textContent = "";
+    _setPrayerSkeleton(true);
     state.setAttribute("aria-label", "Prayer times are loading");
     state.hidden = false;
     return;
   }
+  _setPrayerSkeleton(false);
   currentName.textContent = snapshot.currentName || "Between prayers";
   currentEndTime.textContent = snapshot.currentEndTime || "--:--";
   const currentCountdownLabel = snapshot.currentCountdown || "Coming up";
@@ -1154,6 +1196,7 @@ function _renderHome() {
   const page = document.getElementById("phone-home-page");
   if (!page) return;
   const date = document.getElementById("phone-home-date");
+  if (date) date.classList.remove("skel-bone");
   const city = _homeCity || "Helsinki";
   const cityLabel = document.getElementById("phone-home-city");
   if (cityLabel) cityLabel.textContent = city;
@@ -1197,27 +1240,30 @@ function _renderHome() {
   const placeHeading = document.getElementById("phone-suggested-title");
   const placeRail = document.getElementById("phone-suggested-places");
   const nearby = _homeMode === "nearby";
+  const placesPending = !data;
+  const eventsPending = !data;
   const visiblePlaces = places.slice(0, 6);
-  const placeRailKey = JSON.stringify([
-    nearby,
-    nearby ? _homeLocationKey : _homeCity,
-    visiblePlaces.map((place) => [place.id, place.name, place.type, place.lat, place.lng]),
-  ]);
+  const placeRailKey = placesPending
+    ? "loading"
+    : JSON.stringify([
+      nearby,
+      nearby ? _homeLocationKey : _homeCity,
+      visiblePlaces.map((place) => [place.id, place.name, place.type, place.lat, place.lng]),
+    ]);
   if (placeHeading) placeHeading.textContent = "Nearby Places";
   if (placeRail) placeRail.setAttribute("aria-label", nearby ? "Nearby places" : "Suggested places");
   _updateHomeMiniMap(places);
 
   if (placeState) {
-    placeState.hidden = places.length > 0;
-    placeState.textContent = !data
-      ? "Places are loading. You can browse the map in the meantime."
-      : data.status === "error"
-        ? "Places could not be loaded. Try the map again when you are online."
-        : "No places are available yet.";
+    placeState.hidden = placesPending || places.length > 0;
+    placeState.textContent = data?.status === "error"
+      ? "Places could not be loaded. Try the map again when you are online."
+      : "No places are available yet.";
   }
   if (placeList) {
+    placeList.setAttribute("aria-busy", placesPending ? "true" : "false");
     if (placeList.dataset.homeRailKey !== placeRailKey) {
-      placeList.innerHTML = visiblePlaces.map((place) => `
+      placeList.innerHTML = placesPending ? _homePlaceSkeletonHTML() : visiblePlaces.map((place) => `
         <button class="phone-home-place ${nearby ? "phone-home-place--nearby" : "phone-home-place--suggested"}" type="button" data-phone-place-id="${_escape(place.id)}" style="--phone-place-color:${_escape((PLACE_CONFIG[place.type] || PLACE_CONFIG.mosque).color)}">
           <span class="phone-home-place-visual" aria-hidden="true"><span class="phone-home-place-type">${_escape(place.type === "restaurant" ? "Food" : PLACE_CONFIG[place.type]?.label || "Place")}</span><span class="phone-home-place-badge">${nearby ? _escape(_formatDistance(haversineDistance(getCurrentLocationState().lat, getCurrentLocationState().lng, place.lat, place.lng))) : "Popular"}</span><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16M6 18v-6l6-5 6 5v6M9 18v-4h6v4M12 7V4m-2 2 2-2 2 2" /></svg></span>
           <span class="phone-home-place-copy"><strong>${_escape(place.name || "Unnamed place")}</strong></span>
@@ -1225,21 +1271,24 @@ function _renderHome() {
         </button>`).join("");
       placeList.dataset.homeRailKey = placeRailKey;
     }
-    _loadHomePlacePreviews(visiblePlaces);
+    if (!placesPending) _loadHomePlacePreviews(visiblePlaces);
   }
 
   if (eventState) {
-    eventState.hidden = events.length > 0;
-    eventState.textContent = !data ? "Events are loading." : events.length ? "" : "No upcoming events yet.";
+    eventState.hidden = eventsPending || events.length > 0;
+    eventState.textContent = events.length ? "" : "No upcoming events yet.";
   }
   if (eventList) {
     const visibleEvents = events.slice(0, 3);
-    const eventRailKey = JSON.stringify(visibleEvents.map((event) => [
+    const eventRailKey = eventsPending
+      ? "loading"
+      : JSON.stringify(visibleEvents.map((event) => [
       event.id, event.title, event.name, event.date, event.startDate, event.startTime, event.time,
       event.location, event.placeName, event.locationName, event.recurring, event.recurrence,
     ]));
+    eventList.setAttribute("aria-busy", eventsPending ? "true" : "false");
     if (eventList.dataset.homeRailKey !== eventRailKey) {
-      eventList.innerHTML = visibleEvents.map((event) => {
+      eventList.innerHTML = eventsPending ? _homeEventSkeletonHTML() : visibleEvents.map((event) => {
         const dateParts = _formatEventDateParts(event);
         return `
           <button class="phone-home-event" type="button" data-phone-event-id="${_escape(event.id)}">

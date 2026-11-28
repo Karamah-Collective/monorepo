@@ -105,7 +105,7 @@ async function _getMapsUrl(place) {
 
 async function _loadGoogleLinkPreview(place, mapsUrl) {
   try {
-    if (!mapsUrl) return null;
+    if (!mapsUrl && !/^[a-z0-9]{6}$/i.test(String(place.id || ""))) return null;
     const response = await fetch("/api/places?action=previews", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -115,9 +115,10 @@ async function _loadGoogleLinkPreview(place, mapsUrl) {
     if (!response.ok) return null;
     const { previews = {} } = await response.json();
     const src = _safeMediaUrl(previews[String(place.id)]);
-    const image = src ? new URL(src) : null;
+    const image = src ? new URL(src, window.location.origin) : null;
     const host = image?.hostname.toLowerCase() || "";
-    return ["dimg-pa.googleapis.com", "lh3.googleusercontent.com"].includes(host)
+    const sameOriginPreview = image?.origin === window.location.origin && image.pathname === "/api/place-preview";
+    return sameOriginPreview || ["dimg-pa.googleapis.com", "lh3.googleusercontent.com"].includes(host)
       ? { src, source: "google", sourceUrl: mapsUrl }
       : null;
   } catch {
@@ -138,6 +139,7 @@ function _photoCard(photo, placeName, index, openViewer) {
   image.alt = `${placeName} photo`;
   image.loading = "lazy";
   image.decoding = "async";
+  image.referrerPolicy = "no-referrer";
   const settleImage = () => item.classList.remove("skel-bone");
   image.addEventListener("load", settleImage, { once: true });
   image.addEventListener("error", settleImage, { once: true });

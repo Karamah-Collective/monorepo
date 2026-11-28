@@ -891,7 +891,7 @@ function _buildReviewCard(review) {
       const tagLabel = photoTagLabel(image.photoTag);
       const tagBadge = tagLabel ? `<span class="rv-review-image-tag">${esc(tagLabel)}</span>` : "";
       const description = tagLabel ? `${tagLabel.toLowerCase()} ` : "";
-      return `<button class="rv-review-image skel-bone" type="button" data-photo-url="${escA(image.url)}" data-photo-tag="${escA(image.photoTag || "")}" aria-label="View ${escA(description)}photo ${index + 1}"><img src="${escA(image.url)}" alt="${escA(tagLabel || "Review")} photo for this review" loading="lazy" decoding="async">${tagBadge}</button>`;
+      return `<button class="rv-review-image skel-bone" type="button" data-photo-url="${escA(image.url)}" data-photo-tag="${escA(image.photoTag || "")}" aria-label="View ${escA(description)}photo ${index + 1}"><img src="${escA(image.url)}" alt="${escA(tagLabel || "Review")} photo for this review" loading="lazy" decoding="async" fetchpriority="low">${tagBadge}</button>`;
     }).join("")}</div>`
     : "";
   return `<div class="rv-review-card">

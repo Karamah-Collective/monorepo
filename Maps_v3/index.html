@@ -67,7 +67,7 @@
               <div class="phone-home-location" aria-label="Current city">
                 <span class="phone-home-location-copy">
                   <strong id="phone-home-city">Helsinki</strong>
-                  <span id="phone-home-date" class="phone-home-date">LOADING</span>
+                  <span id="phone-home-date" class="phone-home-date skel-bone" aria-hidden="true"></span>
                 </span>
               </div>
             </div>
@@ -76,15 +76,15 @@
               <h1 id="phone-home-title" hidden aria-live="polite"></h1>
             </div>
           </header>
-          <section id="phone-prayer-state" class="phone-prayer-card" aria-label="Current prayer">
+          <section id="phone-prayer-state" class="phone-prayer-card phone-prayer-card--loading" aria-busy="true" aria-label="Prayer times are loading">
             <span class="phone-prayer-card-current" aria-live="polite">
               <span class="phone-prayer-card-copy">
                 <span class="phone-prayer-card-top">Current</span>
-                <strong id="phone-current-prayer-name">Prayer times</strong>
+                <strong id="phone-current-prayer-name" class="skel-bone" aria-hidden="true"></strong>
                     <span class="phone-prayer-card-current-meta">
-                      <time id="phone-current-prayer-end-time" class="phone-prayer-card-current-time">--:--</time>
-                      <span class="phone-prayer-card-meta-separator" aria-hidden="true">·</span>
-                      <span class="phone-prayer-card-countdown" id="phone-current-prayer-countdown">Loading prayer times</span>
+                      <time id="phone-current-prayer-end-time" class="phone-prayer-card-current-time skel-bone" aria-hidden="true"></time>
+                      <span class="phone-prayer-card-meta-separator" aria-hidden="true" hidden>·</span>
+                      <span class="phone-prayer-card-countdown skel-bone" id="phone-current-prayer-countdown" aria-hidden="true"></span>
                     </span>
               </span>
             </span>
@@ -92,8 +92,8 @@
             <span class="phone-prayer-card-next" aria-live="polite">
               <span class="phone-prayer-card-next-label">Next</span>
               <span class="phone-prayer-card-next-copy">
-                <strong id="phone-next-prayer-name">Prayer times</strong>
-                <span class="phone-prayer-card-next-meta"><time id="phone-next-prayer-time" class="phone-prayer-card-next-time">--:--</time><span class="phone-prayer-card-meta-separator" aria-hidden="true">·</span><span class="phone-prayer-card-countdown" id="phone-next-prayer-countdown">Loading prayer times</span></span>
+                <strong id="phone-next-prayer-name" class="skel-bone" aria-hidden="true"></strong>
+                <span class="phone-prayer-card-next-meta"><time id="phone-next-prayer-time" class="phone-prayer-card-next-time skel-bone" aria-hidden="true"></time><span class="phone-prayer-card-meta-separator" aria-hidden="true" hidden>·</span><span class="phone-prayer-card-countdown skel-bone" id="phone-next-prayer-countdown" aria-hidden="true"></span></span>
               </span>
             </span>
             <button id="phone-prayer-qibla" class="phone-prayer-qibla" type="button" data-phone-qibla aria-label="Open Qibla compass">
@@ -127,13 +127,22 @@
           </section>
           <section class="phone-home-section phone-home-around" aria-labelledby="phone-suggested-title">
             <div class="phone-section-heading"><h2 id="phone-suggested-title">Nearby Places</h2><button class="phone-text-action" type="button" data-phone-page="places">See all <span aria-hidden="true">→</span></button></div>
-            <div id="phone-suggested-places" class="phone-home-carousel phone-edge-carousel" aria-label="Suggested places"></div>
-            <p id="phone-places-state" class="phone-inline-state">Places are loading. You can browse the map in the meantime.</p>
+            <div id="phone-suggested-places" class="phone-home-carousel phone-edge-carousel" aria-busy="true" aria-label="Suggested places">
+              <div class="phone-home-place phone-home-place--skeleton" aria-hidden="true"><span class="skel-bone"></span><span class="skel-bone"></span></div>
+              <div class="phone-home-place phone-home-place--skeleton" aria-hidden="true"><span class="skel-bone"></span><span class="skel-bone"></span></div>
+              <div class="phone-home-place phone-home-place--skeleton" aria-hidden="true"><span class="skel-bone"></span><span class="skel-bone"></span></div>
+              <div class="phone-home-place phone-home-place--skeleton" aria-hidden="true"><span class="skel-bone"></span><span class="skel-bone"></span></div>
+            </div>
+            <p id="phone-places-state" class="phone-inline-state" hidden></p>
           </section>
           <section class="phone-home-section phone-home-community" aria-labelledby="phone-week-title">
             <div class="phone-section-heading"><h2 id="phone-week-title">Community</h2><button class="phone-text-action" type="button" data-phone-page="events">All events <span aria-hidden="true">→</span></button></div>
-            <div id="phone-week-events" class="phone-home-list"></div>
-            <p id="phone-events-state" class="phone-inline-state">No upcoming events yet.</p>
+            <div id="phone-week-events" class="phone-home-list" aria-busy="true">
+              <div class="phone-home-event phone-home-event--skeleton" aria-hidden="true"><span class="skel-bone"></span><span class="skel-bone"></span><span class="skel-bone"></span></div>
+              <div class="phone-home-event phone-home-event--skeleton" aria-hidden="true"><span class="skel-bone"></span><span class="skel-bone"></span><span class="skel-bone"></span></div>
+              <div class="phone-home-event phone-home-event--skeleton" aria-hidden="true"><span class="skel-bone"></span><span class="skel-bone"></span><span class="skel-bone"></span></div>
+            </div>
+            <p id="phone-events-state" class="phone-inline-state" hidden></p>
           </section>
         </div>
       </main>
@@ -1183,8 +1192,8 @@
               </section>
               <div id="menu-account-section" class="menu-section">
                 <div class="menu-section-label">Account</div>
-                <div id="menu-account-body">
-                  <p class="menu-placeholder">Loading…</p>
+                <div id="menu-account-body" aria-busy="true">
+                  <div class="menu-account-skeleton" aria-hidden="true"><span class="skel-bone"></span><span class="skel-bone"></span><span class="skel-bone"></span></div>
                 </div>
                </div>
                <div id="menu-header-divider" class="sort-divider"></div>
@@ -1389,15 +1398,20 @@
                    is declared explicitly so both panes show the same line under their
                    shared headline. -->
               <div class="menu-section">
-                <div id="profile-card-body" class="menu-account-panel">
-                  <p class="menu-placeholder">Loading…</p>
+                <div id="profile-card-body" class="menu-account-panel" aria-busy="true">
+                  <div class="menu-account-skeleton" aria-hidden="true"><span class="skel-bone"></span><span class="skel-bone"></span><span class="skel-bone"></span></div>
                 </div>
               </div>
               <div class="sort-divider"></div>
               <div class="menu-section">
                 <div class="menu-section-label">Your activity</div>
-                <div id="profile-stats-grid" class="pf-stat-grid">
-                  <p class="menu-placeholder">Loading…</p>
+                <div id="profile-stats-grid" class="pf-stat-grid" aria-busy="true">
+                  <div class="pf-stat-card pf-stat-card--skeleton" aria-hidden="true"><span class="skel-bone"></span><span class="skel-bone"></span></div>
+                  <div class="pf-stat-card pf-stat-card--skeleton" aria-hidden="true"><span class="skel-bone"></span><span class="skel-bone"></span></div>
+                  <div class="pf-stat-card pf-stat-card--skeleton" aria-hidden="true"><span class="skel-bone"></span><span class="skel-bone"></span></div>
+                  <div class="pf-stat-card pf-stat-card--skeleton" aria-hidden="true"><span class="skel-bone"></span><span class="skel-bone"></span></div>
+                  <div class="pf-stat-card pf-stat-card--skeleton" aria-hidden="true"><span class="skel-bone"></span><span class="skel-bone"></span></div>
+                  <div class="pf-stat-card pf-stat-card--skeleton" aria-hidden="true"><span class="skel-bone"></span><span class="skel-bone"></span></div>
                 </div>
               </div>
               <div class="sort-divider"></div>
@@ -1406,7 +1420,7 @@
                 <div id="profile-timeline-preview" class="pf-timeline-preview" aria-live="polite">
                   <div class="pf-timeline-preview-copy">
                     <strong id="profile-timeline-preview-title">Verified visits</strong>
-                    <span id="profile-timeline-preview-summary">No verified visits yet</span>
+                    <span id="profile-timeline-preview-summary" class="skel-bone" aria-hidden="true"></span>
                   </div>
                   <button id="profile-timeline-open" class="pf-timeline-open" type="button" aria-label="View visits" title="View visits">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
@@ -1416,22 +1430,22 @@
               <div class="sort-divider"></div>
               <div class="menu-section">
                 <div class="menu-section-label">Your submitted places</div>
-                <div id="profile-submitted-places" class="pf-profile-section-summary">
-                  <p class="menu-placeholder">Loading…</p>
+                <div id="profile-submitted-places" class="pf-profile-section-summary" aria-busy="true">
+                  <div class="pf-section-skeleton" aria-hidden="true"><span class="skel-bone"></span><span class="skel-bone"></span></div>
                 </div>
               </div>
               <div class="sort-divider"></div>
               <div class="menu-section">
                 <div class="menu-section-label">Your submitted edits</div>
-                <div id="profile-submitted-edits" class="pf-profile-section-summary">
-                  <p class="menu-placeholder">Loading…</p>
+                <div id="profile-submitted-edits" class="pf-profile-section-summary" aria-busy="true">
+                  <div class="pf-section-skeleton" aria-hidden="true"><span class="skel-bone"></span><span class="skel-bone"></span></div>
                 </div>
               </div>
               <div class="sort-divider"></div>
               <div class="menu-section">
                 <div class="menu-section-label">Your reviews</div>
-                <div id="profile-my-reviews" class="pf-profile-section-summary">
-                  <p class="menu-placeholder">Loading…</p>
+                <div id="profile-my-reviews" class="pf-profile-section-summary" aria-busy="true">
+                  <div class="pf-section-skeleton" aria-hidden="true"><span class="skel-bone"></span><span class="skel-bone"></span></div>
                 </div>
               </div>
               <div class="sort-divider"></div>
@@ -2159,7 +2173,12 @@
                 </button>
               </div>
             </div>
-            <div id="ev-filtered-list"></div>
+            <div id="ev-filtered-list" aria-busy="true">
+              <div class="ev-overlay-card ev-overlay-card--skeleton" aria-hidden="true"><span class="skel-bone"></span><span class="skel-bone"></span><span class="skel-bone"></span></div>
+              <div class="ev-overlay-card ev-overlay-card--skeleton" aria-hidden="true"><span class="skel-bone"></span><span class="skel-bone"></span><span class="skel-bone"></span></div>
+              <div class="ev-overlay-card ev-overlay-card--skeleton" aria-hidden="true"><span class="skel-bone"></span><span class="skel-bone"></span><span class="skel-bone"></span></div>
+              <div class="ev-overlay-card ev-overlay-card--skeleton" aria-hidden="true"><span class="skel-bone"></span><span class="skel-bone"></span><span class="skel-bone"></span></div>
+            </div>
             <p id="ev-empty-state" class="ev-empty-state hide">No events match your filters.</p>
           </div>
         </div>
@@ -2434,7 +2453,12 @@
               </svg>
             </button>
           </div>
-          <div id="wish-list" class="wish-list"></div>
+          <div id="wish-list" class="wish-list" aria-busy="true">
+            <div class="wish-card wish-card--skeleton" aria-hidden="true"><span class="skel-bone"></span><span class="skel-bone"></span><span class="skel-bone"></span></div>
+            <div class="wish-card wish-card--skeleton" aria-hidden="true"><span class="skel-bone"></span><span class="skel-bone"></span><span class="skel-bone"></span></div>
+            <div class="wish-card wish-card--skeleton" aria-hidden="true"><span class="skel-bone"></span><span class="skel-bone"></span><span class="skel-bone"></span></div>
+            <div class="wish-card wish-card--skeleton" aria-hidden="true"><span class="skel-bone"></span><span class="skel-bone"></span><span class="skel-bone"></span></div>
+          </div>
         </div>
       </div>
 

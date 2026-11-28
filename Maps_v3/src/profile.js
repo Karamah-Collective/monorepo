@@ -546,6 +546,10 @@ export async function loadProfileContent() {
   const profileUid = _account.uid;
   const timelineGeneration = _timelineGeneration;
   _renderCard();
+  _renderStatsSkeleton();
+  _renderProfileSectionSkeleton("places");
+  _renderProfileSectionSkeleton("edits");
+  _renderProfileSectionSkeleton("reviews");
   _renderTimelineLoading();
   // On a session's first-ever Profile visit, this just swapped the identity
   // card from a short "Loading…" placeholder to the real (taller) card,
@@ -769,6 +773,7 @@ const STAT_DEFS = [
 ];
 
 function _renderStats() {
+  _setBusy(statsGrid, false);
   const stats = computeContributionStats({
     reviews: _reviewsCache,
     savedPlaces: _accountMetaCache.saved,
@@ -799,15 +804,42 @@ function _handleSavedStatJump(e) {
   requestAnimationFrame(() => openSavedPlacesAtSection(section));
 }
 
+const PROFILE_SECTION_SKELETON = `<div class="pf-section-skeleton" aria-hidden="true"><span class="skel-bone"></span><span class="skel-bone"></span></div>`;
+
+function _setBusy(element, busy) {
+  element?.setAttribute("aria-busy", busy ? "true" : "false");
+}
+
+function _renderProfileSectionSkeleton(kind) {
+  const container = kind === "places" ? submittedPlacesEl : kind === "edits" ? submittedEditsEl : myReviewsEl;
+  if (!container) return;
+  _setBusy(container, true);
+  container.innerHTML = PROFILE_SECTION_SKELETON;
+}
+
+function _renderStatsSkeleton() {
+  if (!statsGrid) return;
+  _setBusy(statsGrid, true);
+  statsGrid.innerHTML = STAT_DEFS.map(() =>
+    `<div class="pf-stat-card pf-stat-card--skeleton" aria-hidden="true"><span class="skel-bone"></span><span class="skel-bone"></span></div>`
+  ).join("");
+}
+
 function _renderTimelinePreview(summary, state = "empty") {
   if (!timelinePreviewEl) return;
   if (state === "loading") {
     timelinePreviewTitleEl?.classList.remove("pf-summary-chip", "pf-summary-chip--headline");
     timelinePreviewSummaryEl?.classList.remove("pf-summary-chips");
     if (timelinePreviewTitleEl) timelinePreviewTitleEl.textContent = "Verified visits";
-    if (timelinePreviewSummaryEl) timelinePreviewSummaryEl.textContent = "Loading…";
+    if (timelinePreviewSummaryEl) {
+      timelinePreviewSummaryEl.textContent = "";
+      timelinePreviewSummaryEl.classList.add("skel-bone");
+      timelinePreviewSummaryEl.setAttribute("aria-hidden", "true");
+    }
     return;
   }
+  timelinePreviewSummaryEl?.classList.remove("skel-bone");
+  timelinePreviewSummaryEl?.removeAttribute("aria-hidden");
   if (state === "error") {
     timelinePreviewTitleEl?.classList.remove("pf-summary-chip", "pf-summary-chip--headline");
     timelinePreviewSummaryEl?.classList.remove("pf-summary-chips");
@@ -842,6 +874,7 @@ function _renderProfileSummaryChips(chips) {
 function _renderProfileSectionSummary(kind, list) {
   const container = kind === "places" ? submittedPlacesEl : kind === "edits" ? submittedEditsEl : myReviewsEl;
   if (!container) return;
+  _setBusy(container, false);
   const items = Array.isArray(list) ? list : [];
   if (!items.length) {
     const emptyText = kind === "reviews" ? "No reviews yet" : kind === "edits" ? "No edits yet" : "No places added yet";
@@ -1522,7 +1555,7 @@ function _buildMyReviewRow(r) {
   const rating = Number(r.rating) || 0;
   const images = Array.isArray(r.images) && r.images.length
     ? `<div class="acc-review-images">${r.images.map((image, index) => image.src
-      ? `<img src="${escA(image.src)}" alt="Review photo ${index + 1}" loading="lazy">`
+      ? `<img src="${escA(image.src)}" alt="Review photo ${index + 1}" loading="lazy" decoding="async">`
       : `<span class="acc-review-image-unavailable" aria-label="Review photo unavailable"></span>`).join("")}</div>`
     : "";
   return `<div class="rv-review-card acc-review-row" data-place-id="${esc(r.placeId)}">

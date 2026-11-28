@@ -1039,6 +1039,14 @@ Each variant mirrors the corresponding real component's dimensions so content do
 | `.itin-skeleton` | Itinerary card (`.itin-card`) | Duration bar + time line + 3 badge pills |
 | `.search-skel-item` | Search result (`#results-list li`) | Icon (38 × 38) + name line + address line |
 | `.sp-skel-routes` | Stop popup route chips | 4 pill chips (36 × 18) |
+| `.phone-home-place--skeleton` | Phone home place card | Visual block + title line, 144 px |
+| `.phone-home-event--skeleton` | Phone home event row | Date block + title line, 74 px |
+| `.phone-prayer-card--loading` | Phone home prayer card | Name, time, and countdown bones on the accent card |
+| `.ev-overlay-card--skeleton` | Events list row | Title, subtitle, and badge |
+| `.wish-card--skeleton` | Wishlist row | Title, description, and vote pill |
+| `.menu-account-skeleton` | Account and profile identity | Avatar circle + two lines |
+| `.pf-stat-card--skeleton` | Profile stat card | Number + label |
+| `.pf-section-skeleton` | Profile section summary | Label + round action |
 
 ### Usage pattern
 

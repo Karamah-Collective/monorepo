@@ -4530,8 +4530,35 @@ button.pf-stat-card:focus-visible {
 .pf-timeline-map .maplibregl-canvas {
   filter: var(--mse-light-filter, none);
 }
+.detail-location-frame {
+  position: relative;
+}
 .detail-location-map .maplibregl-canvas-container {
   touch-action: none;
+}
+.detail-map-expand {
+  position: absolute;
+  top: var(--sp-2);
+  right: var(--sp-2);
+  z-index: 2;
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 8%);
+  cursor: pointer;
+}
+.detail-map-expand:active {
+  transform: scale(0.97);
+}
+.detail-map-expand:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 body.dark-mode .pf-timeline-map .maplibregl-canvas {
   filter: var(--mse-dark-filter, invert(0.86) hue-rotate(180deg) brightness(1.55) contrast(1.2) saturate(1.35) sepia(0.04));
@@ -5216,6 +5243,12 @@ body.dark-mode .pf-timeline-map .maplibregl-canvas {
   padding: 0;
 }
 /* Both the regular li cards and the empty-state card extend .pl-card (design-tokens.css) */
+#places-list > li.pl-card,
+#ev-filtered-list > .ev-overlay-card:not(.ev-overlay-card--skeleton) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 76px;
+}
+
 #places-list li {
   display: grid;
   grid-template:
@@ -5744,6 +5777,78 @@ body.dark-mode .pf-timeline-map .maplibregl-canvas {
   flex-shrink: 0;
 }
 
+html.reduce-motion .skel-bone { animation: none; }
+
+.menu-account-skeleton {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 52px;
+  padding: var(--sp-2) 14px var(--sp-4);
+}
+.menu-account-skeleton > .skel-bone:first-child {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.menu-account-skeleton > .skel-bone:nth-child(2) { width: 42%; height: 14px; }
+.menu-account-skeleton > .skel-bone:nth-child(3) { width: 28%; height: 10px; }
+
+.pf-stat-card--skeleton {
+  gap: var(--sp-2);
+  min-height: 72px;
+  pointer-events: none;
+}
+.pf-stat-card--skeleton > .skel-bone:first-child { width: 28px; height: 22px; }
+.pf-stat-card--skeleton > .skel-bone:last-child { width: 58%; height: 10px; }
+
+.pf-section-skeleton {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  min-height: 52px;
+  padding: var(--sp-3) 14px;
+}
+.pf-section-skeleton > .skel-bone:first-child { width: 46%; height: 14px; }
+.pf-section-skeleton > .skel-bone:last-child {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+#profile-timeline-preview-summary.skel-bone {
+  display: block;
+  width: 148px;
+  height: 12px;
+  margin-top: 6px;
+}
+
+.wish-card--skeleton {
+  align-items: center;
+  pointer-events: none;
+}
+.wish-card--skeleton > .skel-bone:nth-child(1) { width: 62%; height: 14px; }
+.wish-card--skeleton > .skel-bone:nth-child(2) { width: 84%; height: 10px; }
+.wish-card--skeleton > .skel-bone:nth-child(3) {
+  width: 36px;
+  height: 28px;
+  margin-left: auto;
+  border-radius: var(--r-pill);
+  flex-shrink: 0;
+}
+
+.ev-overlay-card--skeleton {
+  gap: var(--sp-2);
+  pointer-events: none;
+}
+.ev-overlay-card--skeleton > .skel-bone:nth-child(1) { width: 68%; height: 14px; }
+.ev-overlay-card--skeleton > .skel-bone:nth-child(2) { width: 42%; height: 10px; }
+.ev-overlay-card--skeleton > .skel-bone:nth-child(3) { width: 34%; height: 18px; border-radius: var(--r-pill); }
+.ev-overlay-card--skeleton::after { display: none; }
+
 /* Prayer time skeleton — mirrors .prayer-time-item */
 .prayer-skel-item {
   display: flex;
@@ -5883,6 +5988,22 @@ body.marker-style-bold .custom-mk {
    prominent than a passive sponsor decoration. */
 .place-mk-wrap.mk-selected {
   z-index: 10 !important;
+}
+.place-mk-wrap.mk-selected.mk-focus-arrive .place-mk,
+.place-mk-wrap.mk-selected.mk-focus-arrive .custom-mk,
+.event-mk-wrap.event-mk-selected.mk-focus-arrive .event-mk {
+  animation: map-pin-focus 320ms var(--ease-spring-pop);
+}
+@keyframes map-pin-focus {
+  from { transform: rotate(-45deg) scale(0.92); }
+  to { transform: rotate(-45deg) scale(1.35); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .place-mk-wrap.mk-selected.mk-focus-arrive .place-mk,
+  .place-mk-wrap.mk-selected.mk-focus-arrive .custom-mk,
+  .event-mk-wrap.event-mk-selected.mk-focus-arrive .event-mk {
+    animation: none;
+  }
 }
 .place-mk-wrap.mk-selected .place-mk,
 .place-mk-wrap.mk-selected .custom-mk {
@@ -6060,6 +6181,23 @@ body.marker-style-bold .custom-mk {
 .detail-banner.detail-banner--placeholder .detail-banner-placeholder,
 .detail-banner.detail-banner--placeholder .detail-banner-image--placeholder {
   height: auto;
+}
+.detail-banner-image--photo {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transform: scale(1.015);
+  transition: opacity 280ms var(--ease-expo), transform 280ms var(--ease-expo);
+}
+.detail-banner--photo .detail-banner-image--photo {
+  opacity: 1;
+  transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .detail-banner-image--photo {
+    transform: none;
+    transition: opacity 120ms linear;
+  }
 }
 .detail-banner-placeholder {
   display: none;
@@ -15264,6 +15402,20 @@ body.dark-mode .eid-popup-wrap .maplibregl-popup-content::after {
     content: "";
     transform: translateY(-50%) rotate(45deg);
   }
+  .ev-overlay-card--skeleton {
+    display: grid;
+    grid-template-columns: 48px minmax(0, 1fr);
+    align-items: center;
+    min-height: 76px;
+    padding: 12px 16px;
+  }
+  .ev-overlay-card--skeleton > .skel-bone:nth-child(1) {
+    width: 48px;
+    height: 48px;
+    border-radius: 12px;
+  }
+  .ev-overlay-card--skeleton > .skel-bone:nth-child(2) { width: 72%; height: 14px; }
+  .ev-overlay-card--skeleton > .skel-bone:nth-child(3) { display: none; }
   .ev-overlay-card:active { transform: scale(.995); }
   .ev-overlay-card + .ev-overlay-card { border-top: 1px solid var(--border); }
   .ev-overlay-top { gap: var(--sp-3); }
@@ -17582,4 +17734,67 @@ html.reduce-motion #phone-home-page .phone-home-toolbar {
   }
 
   #phone-home-page .phone-inline-state { border-color: var(--border); background: var(--surface); }
+
+  #phone-home-page .phone-home-date.skel-bone {
+    width: 92px;
+    height: 10px;
+    color: transparent;
+  }
+
+  #phone-home-page .phone-prayer-card--loading .skel-bone {
+    background: linear-gradient(105deg, rgb(255 255 255 / 28%) 30%, rgb(255 255 255 / 62%) 50%, rgb(255 255 255 / 28%) 70%);
+    background-size: 200% 100%;
+  }
+  #phone-home-page .phone-prayer-card--loading .phone-prayer-card-copy strong,
+  #phone-home-page .phone-prayer-card--loading .phone-prayer-card-next-copy strong {
+    display: block;
+    width: 72%;
+    height: 16px;
+  }
+  #phone-home-page .phone-prayer-card--loading .phone-prayer-card-current-time,
+  #phone-home-page .phone-prayer-card--loading .phone-prayer-card-next-time {
+    display: inline-block;
+    width: 42px;
+    height: 12px;
+  }
+  #phone-home-page .phone-prayer-card--loading .phone-prayer-card-countdown {
+    display: inline-block;
+    width: 64px;
+    height: 12px;
+  }
+
+  #phone-home-page .phone-home-place--skeleton,
+  #phone-home-page .phone-home-event--skeleton {
+    pointer-events: none;
+  }
+  #phone-home-page .phone-home-place--skeleton > .skel-bone:first-child {
+    grid-area: visual;
+    width: 100%;
+    height: 100%;
+    border-radius: 15px 15px 0 0;
+  }
+  #phone-home-page .phone-home-place--skeleton > .skel-bone:last-child {
+    grid-area: copy;
+    align-self: center;
+    width: 72%;
+    height: 12px;
+    margin-left: 10px;
+  }
+  #phone-home-page .phone-home-event--skeleton {
+    grid-template-columns: 48px minmax(0, 1fr) 20px;
+    align-items: center;
+  }
+  #phone-home-page .phone-home-event--skeleton > .skel-bone:nth-child(1) {
+    width: 48px;
+    height: 48px;
+    border-radius: 12px;
+  }
+  #phone-home-page .phone-home-event--skeleton > .skel-bone:nth-child(2) { width: 70%; height: 14px; }
+  #phone-home-page .phone-home-event--skeleton > .skel-bone:nth-child(3) { width: 12px; height: 12px; border-radius: 50%; }
+
+  #phone-home-page .phone-home-around,
+  #phone-home-page .phone-home-community {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 280px;
+  }
 }
