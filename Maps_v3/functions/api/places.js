@@ -114,7 +114,18 @@ async function getPlacePreviewImages(links, db, bucket) {
       if (!/^[a-z0-9]{6}$/i.test(id)) return null;
       const mapsUrl = googleMapsLink(link?.url) || await googleMapsLinkForPlace(db, id);
       const image = await resolveGooglePreviewImage(db, id, mapsUrl, bucket);
-      return [id, image?.ok ? `/api/place-preview?id=${encodeURIComponent(id)}` : ""];
+      if (image?.ok) return [id, `/api/place-preview?id=${encodeURIComponent(id)}`];
+      // A missing link preview still has a banner when the weekly gallery job
+      // has stored photos. The link preview replaces that fallback once it exists.
+      if (!bucket?.list) return [id, ""];
+      const listed = await bucket.list({ prefix: `place-gallery/${id.toLowerCase()}/` });
+      const fallback = (listed.objects || [])
+        .map((object) => object.key.split("/").pop() || "")
+        .filter((name) => /^(?:[1-9]|10)\.(?:jpe?g|png|webp)$/i.test(name))
+        .sort((left, right) => Number.parseInt(left, 10) - Number.parseInt(right, 10))[0];
+      return [id, fallback
+        ? `/api/place-gallery?id=${encodeURIComponent(id)}&file=${encodeURIComponent(fallback.toLowerCase())}`
+        : ""];
     })));
   }
   return Object.fromEntries(previews.filter(Boolean));

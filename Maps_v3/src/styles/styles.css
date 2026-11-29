@@ -2855,6 +2855,10 @@ body.dark-mode .sp-tip {
   /* Keep both swap targets above the scrim while their 350ms transitions overlap. */
   z-index: 13;
 }
+@media (min-width: 769px) {
+  #phone-profile-settings-btn,
+  #phone-profile-menu-action { display: none; }
+}
 .sheet.shut {
   transform: translateY(100%) scale(0.95);
   opacity: 0;

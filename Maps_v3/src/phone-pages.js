@@ -1061,7 +1061,9 @@ function _safeHomePlacePreviewUrl(value) {
   try {
     const url = new URL(value, window.location.origin);
     const host = url.hostname.toLowerCase();
-    const sameOriginPreview = url.origin === window.location.origin && url.pathname === "/api/place-preview";
+    const sameOriginPreview = url.origin === window.location.origin && (
+      url.pathname === "/api/place-preview" || url.pathname === "/api/place-gallery"
+    );
     return sameOriginPreview || (url.protocol === "https:" && ["dimg-pa.googleapis.com", "lh3.googleusercontent.com"].includes(host))
       ? url.toString()
       : "";

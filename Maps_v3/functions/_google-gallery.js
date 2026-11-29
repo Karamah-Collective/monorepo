@@ -1,7 +1,7 @@
 import { fetchGooglePreview, fetchGooglePreviewBytes, googleMapsLink } from "./_google-preview.js";
 
 const GALLERY_PREFIX = "place-gallery";
-const MAX_GALLERY_PHOTOS = 8;
+const MAX_GALLERY_PHOTOS = 10;
 const MAX_GALLERY_BYTES = 2 * 1024 * 1024;
 
 function galleryPrefix(id) {
@@ -134,7 +134,7 @@ export async function storeGoogleGallery(bucket, id, mapsUrl) {
  * @returns {Promise<{ok: boolean, bytes?: Uint8Array, contentType?: string}>}
  */
 export async function readStoredGalleryPhoto(bucket, id, name) {
-  if (!bucket?.get || !/^[a-z0-9]{6}$/i.test(String(id || "")) || !/^[1-8]\.(?:jpe?g|png|webp)$/i.test(String(name || ""))) {
+  if (!bucket?.get || !/^[a-z0-9]{6}$/i.test(String(id || "")) || !/^(?:[1-9]|10)\.(?:jpe?g|png|webp)$/i.test(String(name || ""))) {
     return { ok: false };
   }
   try {

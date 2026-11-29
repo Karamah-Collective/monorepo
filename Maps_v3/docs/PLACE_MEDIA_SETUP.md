@@ -17,7 +17,7 @@ browser then lazy-loads each protected `/api/review-image` or
 1. Open Cloudflare Dashboard.
 2. Go to **R2 Object Storage** and choose **Create bucket**.
 3. Name the production bucket `manarah-media`.
-4. Do not enable public access or create a custom domain. Images are served through `/api/review-image`, `/api/place-photo`, `/api/place-preview`, and `/api/place-gallery`, which only expose published media. Google link-preview bytes are stored at `place-previews/{placeId}`. Google gallery photos are stored at `place-gallery/{placeId}/{n}.jpg` in this same bucket.
+4. Do not enable public access or create a custom domain. Images are served through `/api/review-image`, `/api/place-photo`, `/api/place-preview`, and `/api/place-gallery`, which only expose published media. Google link-preview bytes are stored at `place-previews/{placeId}`. Google gallery photos are stored at `place-gallery/{placeId}/{n}.jpg` in this same bucket. `n` is 1 through 10.
 5. For Preview, create a separate bucket such as `manarah-media-preview` so test uploads never enter production storage.
 
 ## 2. Bind R2 to the Maps Pages project
@@ -89,16 +89,16 @@ Turning the setting off stops new Google photo requests immediately. Community p
 
 `scripts/fill_place_gallery.py` checks production R2 for places below a photo
 target, then downloads only the missing Google photos. It stores them at
-`place-gallery/{placeId}/{1-8}.jpg` and skips a download when its SHA-256
-matches a photo already stored for that place. The gallery endpoint serves at
-most eight photos, which is also the maximum useful target.
+`place-gallery/{placeId}/{1-10}.jpg` and skips a download when its SHA-256
+matches a photo already stored for that place. Google returns at most 10
+photos for a place, so that is the highest slot.
 
 Put `MAPS_API_KEY` and `CLOUDFLARE_API_TOKEN` in `Maps_v3/.dev.vars`. Then run:
 
 ```sh
 python Maps_v3/scripts/fill_place_gallery.py --dry-run
 python Maps_v3/scripts/fill_place_gallery.py --target 3 --photo-budget 60
-python Maps_v3/scripts/fill_place_gallery.py --target 8 --photo-budget 900
+python Maps_v3/scripts/fill_place_gallery.py --weekly --dry-run
 ```
 
 Keep `--photo-budget` under the unused part of the monthly 1,000 Place Photo
@@ -106,3 +106,27 @@ cap. A finished place is recorded in the local temp state file, so rerunning
 the same target does not call Google again. Use `--reset-state` after raising
 the target. `kot.ITIS` (`cpzakb`) is skipped unless you pass a different
 `--skip` list.
+
+The weekly mode is also the GitHub Action. It only considers places with a
+Google Maps link, sorts them from the fewest stored photos to the most, and
+spends at most 200 Place Photo downloads. The first pass aims for 3 photos.
+Leftover budget then adds one more photo per place, and keeps doing that up to
+10. The job stores nothing before 1 January 2027. From that Friday it runs
+every 7 days. Add `MAPS_API_KEY` as a repository secret before the first real
+run. The Cloudflare token is the existing `CLOUDFLARE_DB_BACKUP_API_TOKEN`.
+
+## Refresh link-preview banners locally
+
+`scripts/refresh_place_previews.py` updates every `place-previews/{placeId}`
+object from the machine running it. Run it locally so the requests come from
+your IP. It reads Maps pages, not the Place Photo API.
+
+```sh
+python Maps_v3/scripts/refresh_place_previews.py --dry-run
+python Maps_v3/scripts/refresh_place_previews.py
+```
+
+Rerun the same command after a rate limit. It skips places already recorded in
+the local temp progress file. `--reset-progress` refreshes all of them again.
+A place with no stored link preview uses its first gallery photo as the banner
+until this script stores the preview.

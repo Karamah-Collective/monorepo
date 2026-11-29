@@ -95,6 +95,34 @@ test("backs off a rate-limited Google preview instead of retrying on every reque
   }
 });
 
+test("uses the first stored gallery photo when the link preview is missing", async () => {
+  const originalFetch = globalThis.fetch;
+  const mapsUrl = "https://maps.google.com/?cid=gallery-fallback";
+  let fetchCount = 0;
+  const bucket = {
+    async list() {
+      return { objects: [{ key: "place-gallery/8k2rzi/2.jpg" }, { key: "place-gallery/8k2rzi/1.png" }] };
+    },
+  };
+  const db = { prepare() { return { bind() { return { first: async () => ({ google_info: "{}" }), run: async () => {} }; } }; } };
+  globalThis.fetch = async () => {
+    fetchCount += 1;
+    return new Response("No preview", { status: 200, headers: { "Content-Type": "text/html" } });
+  };
+  try {
+    const request = new Request("https://maps.karamahcollective.com/api/places?action=previews", {
+      method: "POST",
+      headers: { Origin: "https://manarah-v3.pages.dev", "Content-Type": "application/json" },
+      body: JSON.stringify({ links: [{ id: "8k2rzi", url: mapsUrl }] }),
+    });
+    const body = await (await onRequestPost({ request, env: { DB: db, MEDIA: bucket } })).json();
+    assert.equal(body.previews["8k2rzi"], "/api/place-gallery?id=8k2rzi&file=1.png");
+    assert.equal(fetchCount, 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("serves a stored preview without calling Google while the object is fresh", async () => {
   const originalFetch = globalThis.fetch;
   const mapsUrl = "https://maps.google.com/?cid=stored";

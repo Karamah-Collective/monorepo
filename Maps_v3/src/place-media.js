@@ -137,7 +137,10 @@ async function _loadGoogleLinkPreview(place, mapsUrl) {
     const src = _safeMediaUrl(previews[String(place.id)]);
     const image = src ? new URL(src, window.location.origin) : null;
     const host = image?.hostname.toLowerCase() || "";
-    const sameOriginPreview = image?.origin === window.location.origin && image.pathname === "/api/place-preview";
+    const sameOriginPreview = image?.origin === window.location.origin && (
+      image.pathname === "/api/place-preview"
+      || (image.pathname === "/api/place-gallery" && image.searchParams.get("id") === String(place.id))
+    );
     return sameOriginPreview || ["dimg-pa.googleapis.com", "lh3.googleusercontent.com"].includes(host)
       ? { src, source: "google", sourceUrl: mapsUrl }
       : null;

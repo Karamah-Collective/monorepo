@@ -896,7 +896,7 @@ needed for a photo that is already stored.
 
 `scripts/fill_place_gallery.py` finds enabled places with fewer than the target
 number of photos in `place-gallery/{placeId}/`. It downloads only the missing
-photos, stores them in slots `1` through `8`, and skips a file when its SHA-256
+photos, stores them in slots `1` through `10`, and skips a file when its SHA-256
 matches a photo already stored for that place. It also skips a repeated Google
 photo reference and a Google match more than 500 meters from the saved
 coordinates.
@@ -910,11 +910,37 @@ stays skipped unless you pass a different `--skip` list.
 ```sh
 python Maps_v3/scripts/fill_place_gallery.py --dry-run --target 3
 python Maps_v3/scripts/fill_place_gallery.py --target 3 --photo-budget 60
-python Maps_v3/scripts/fill_place_gallery.py --target 8 --photo-budget 900 --reset-state
+python Maps_v3/scripts/fill_place_gallery.py --weekly --dry-run
 ```
 
 Use `--reset-state` when you raise the target. More detail is in
 [Place media setup](docs/PLACE_MEDIA_SETUP.md).
+
+The weekly GitHub Action uses `--weekly`. It ignores places with no Google
+Maps link, sorts the rest from the fewest stored photos to the most, and stops
+at 200 Place Photo downloads. It first tries to reach 3 photos per place. Any
+budget left after that adds one more photo per place, then another, up to the
+10 photos Google returns. The job stays off until 1 January 2027, including a
+manual run. From that Friday it runs every 7 days. The workflow needs the
+`MAPS_API_KEY` repository secret. It reuses
+`CLOUDFLARE_DB_BACKUP_API_TOKEN` for D1 and R2.
+
+## Refresh link-preview banners locally
+
+`scripts/refresh_place_previews.py` replaces every `place-previews/{placeId}`
+object from the machine it runs on. Run it locally. A GitHub-hosted runner is
+rate-limited by Google on these page fetches, and this refresh does not use
+the Place Photo cap.
+
+```sh
+python Maps_v3/scripts/refresh_place_previews.py --dry-run
+python Maps_v3/scripts/refresh_place_previews.py
+```
+
+A stopped run continues from the local temp progress file. Pass
+`--reset-progress` to refresh every Maps-linked place again. When a place has
+no stored link preview, the app banner uses the first stored gallery photo
+until this script stores the preview.
 
 The app is deployed to Cloudflare Pages via Git integration.
 

@@ -5599,8 +5599,16 @@ and this log.
 
 - Remove the prayer-name skeleton once the times load. Leaving the shimmer class on the loaded name paints a pale pill over the letters.
 
+### 2026-11-29 — Gallery fill and banner fallback
+
+- A weekly job fills stored Google gallery photos, shortest listings first, and stops at 200 Place Photo downloads. After every place that can reach 3 photos has done so, leftover budget keeps adding one more photo per place, up to the 10 photos Google returns.
+- The first run is 1 January 2027. A scheduled or manual run before that date stores nothing. From that Friday the job repeats every 7 days.
+- The place banner uses the stored Google link preview. When that preview is missing and the gallery has photos, the first gallery photo is the banner until the preview exists again.
+- Link-preview bytes are refreshed from a local machine. GitHub-hosted runners are not used for that refresh.
+
 ### 2026-11-29 — Stored Google gallery photos
 
+- Desktop Profile has no settings button and no "Menu and settings" row. Those controls stay on phone, where Profile does not show the desktop menu.
 - The place and event banner slot is mandatory. It keeps its 21:9 height from the first frame, shows the shimmer while the photo loads, and falls back to the category thumbnail. It is never removed or collapsed.
 - Place photo galleries use copies stored in the MEDIA R2 bucket at `place-gallery/{placeId}/`. The photo section, expanded viewer, and link-preview banner each show the same Google G on those images. The mark stays visible even when the listing has no Maps link.
 - Google's photo list does not include menu, food, or interior labels, so those types are not invented for stored photos.

@@ -7,13 +7,20 @@ photos to reach the target. A photo is skipped when its SHA-256 matches an
 image already stored for that place. Interrupted runs resume from
 ``%TEMP%/manarah-gallery-fill-state.json``.
 
+``--weekly`` is the GitHub Actions mode. It ignores places with no Google Maps
+link, sorts the rest from the fewest stored photos to the most, and spends at
+most 200 Place Photo downloads. It first tries to reach 3 photos, then uses any
+leftover budget one photo at a time, up to the 10 photos Google returns for a
+place. A manual run can keep using ``--target``.
+
 Requires Python 3.9+. Reads ``MAPS_API_KEY`` and ``CLOUDFLARE_API_TOKEN`` from
 the environment or ``Maps_v3/.dev.vars``. Never prints either secret.
 
 Examples:
   python Maps_v3/scripts/fill_place_gallery.py --dry-run
+  python Maps_v3/scripts/fill_place_gallery.py --weekly --dry-run
+  python Maps_v3/scripts/fill_place_gallery.py --weekly
   python Maps_v3/scripts/fill_place_gallery.py --target 3 --photo-budget 60
-  python Maps_v3/scripts/fill_place_gallery.py --target 8 --photo-budget 900
 """
 
 from __future__ import annotations
@@ -40,9 +47,10 @@ ACCOUNT_ID = "4679b2bc7d254ccaf8243a3c727148f9"
 DATABASE = "halal-finder-db"
 BUCKET = "manarah-media"
 PLACE_ID_RE = re.compile(r"^[a-z0-9]{6}$")
-SLOT_RE = re.compile(r"^([1-8])\.(?:jpe?g|png|webp)$", re.IGNORECASE)
+SLOT_RE = re.compile(r"^(10|[1-9])\.(?:jpe?g|png|webp)$", re.IGNORECASE)
 MAX_BYTES = 2 * 1024 * 1024
-MAX_SLOTS = 8
+MAX_SLOTS = 10
+WEEKLY_PHOTO_BUDGET = 200
 STATE_PATH = Path(tempfile.gettempdir()) / "manarah-gallery-fill-state.json"
 
 
@@ -270,21 +278,111 @@ def next_slot(used: set[int]) -> int | None:
     return None
 
 
+def maps_link_for(place: dict, submitted: dict[str, str]) -> str:
+    """Return a stored Google Maps URL for one place."""
+    raw = ""
+    try:
+        info = json.loads(place.get("google_info") or "{}")
+        if isinstance(info, dict):
+            raw = str(info.get("previewMapsUrl") or info.get("mapsUrl") or "")
+    except (TypeError, json.JSONDecodeError):
+        raw = ""
+    return raw or submitted.get(str(place.get("id") or "").lower(), "")
+
+
+def is_google_maps_link(value: str) -> bool:
+    """Accept only a Google Maps page or short link."""
+    try:
+        url = urllib.parse.urlparse(value)
+    except ValueError:
+        return False
+    host = (url.hostname or "").lower()
+    if host == "maps.app.goo.gl" or host == "maps.google.com":
+        return True
+    return host in {"google.com", "www.google.com", "goo.gl", "g.co"} and url.path.startswith("/maps")
+
+
 def parse_args() -> argparse.Namespace:
     """Parse the command-line options."""
     parser = argparse.ArgumentParser(description="Fill missing Google gallery photos without storing duplicates.")
-    parser.add_argument("--target", type=int, default=3, help="Photos to keep for each place, from 1 to 8.")
+    parser.add_argument("--weekly", action="store_true", help="Fill Maps-linked places from fewest photos toward 3, then keep raising them while the photo budget lasts.")
+    parser.add_argument("--target", type=int, default=3, help="Photos to keep for each place, from 1 to 10.")
     parser.add_argument("--photo-budget", type=int, default=60, help="Maximum Place Photo downloads for this run.")
     parser.add_argument("--place", action="append", default=[], help="Limit the run to one six-character place ID. Repeatable.")
     parser.add_argument("--skip", action="append", default=["cpzakb"], help="Place ID to leave unchanged. Repeatable.")
     parser.add_argument("--dry-run", action="store_true", help="List short places without calling Google or writing R2.")
     parser.add_argument("--reset-state", action="store_true", help="Ignore the local resume file.")
     args = parser.parse_args()
+    if args.weekly:
+        args.photo_budget = WEEKLY_PHOTO_BUDGET
     if not 1 <= args.target <= MAX_SLOTS:
         parser.error("--target must be from 1 to 8.")
     if args.photo_budget < 0:
         parser.error("--photo-budget must be 0 or greater.")
     return args
+
+
+def eligible_places(places: list[dict], gallery: dict[str, list[str]], submitted_links: dict[str, str], args: argparse.Namespace) -> list[dict]:
+    """Return places this run may add photos to, shortest gallery first."""
+    selected = {item.lower() for item in args.place}
+    skipped = {item.lower() for item in args.skip}
+    ready = []
+    for place in places:
+        place_id = str(place.get("id") or "").lower()
+        if not PLACE_ID_RE.match(place_id) or place_id in skipped:
+            continue
+        if selected and place_id not in selected:
+            continue
+        link = maps_link_for(place, submitted_links)
+        if args.weekly and not is_google_maps_link(link):
+            continue
+        names = gallery.get(place_id, [])
+        ready.append({**place, "id": place_id, "stored": len(names), "maps_link": link})
+    ready.sort(key=lambda item: (item["stored"], item["id"]))
+    return ready
+
+
+def fill_toward(place: dict, target: int, token: str, api_key: str, gallery: dict[str, list[str]], known_by_id: dict[str, str], photo_calls: int, budget: int) -> tuple[int, int, str]:
+    """Add unique photos for one place until the target or the photo budget is reached."""
+    place_id = place["id"]
+    names = list(gallery.get(place_id, []))
+    if len(names) >= target or photo_calls >= budget:
+        return len(names), photo_calls, "ENOUGH"
+    hashes = set()
+    for name in names:
+        payload = object_bytes(token, f"place-gallery/{place_id}/{name}")
+        if payload:
+            hashes.add(hashlib.sha256(payload).hexdigest())
+    used = {int(SLOT_RE.match(name).group(1)) for name in names if SLOT_RE.match(name)}
+    photos, status = find_photos(api_key, place, known_by_id.get(place_id, ""))
+    added = 0
+    seen_refs = set()
+    for photo in photos:
+        if len(names) + added >= target or photo_calls >= budget:
+            break
+        reference = photo.get("photo_reference") or ""
+        if not reference or reference in seen_refs:
+            continue
+        seen_refs.add(reference)
+        photo_calls += 1
+        downloaded = download_photo(api_key, reference)
+        if not downloaded:
+            continue
+        payload, content_type = downloaded
+        digest = hashlib.sha256(payload).hexdigest()
+        if digest in hashes:
+            continue
+        slot = next_slot(used)
+        if slot is None:
+            break
+        filename = f"{slot}.{extension_for(content_type)}"
+        put_object(token, f"place-gallery/{place_id}/{filename}", payload, content_type)
+        used.add(slot)
+        hashes.add(digest)
+        names.append(filename)
+        added += 1
+    gallery[place_id] = names
+    return len(names), photo_calls, status
 
 
 def main() -> int:
@@ -295,81 +393,61 @@ def main() -> int:
     if not token or (not api_key and not args.dry_run):
         print("Missing CLOUDFLARE_API_TOKEN or MAPS_API_KEY in Maps_v3/.dev.vars.", file=sys.stderr)
         return 1
-    places = d1_rows(token, "SELECT id, name, address, lat, lng FROM places WHERE disabled = 0")
+    places = d1_rows(token, "SELECT id, name, address, lat, lng, google_info FROM places WHERE disabled = 0")
     known = d1_rows(token, "SELECT place_id, google_place_id FROM place_google_ids")
-    submissions = d1_rows(token, "SELECT app_place_id, place_id FROM new_places WHERE place_id LIKE 'ChIJ%'")
+    submissions = d1_rows(
+        token,
+        "SELECT app_place_id, place_id, maps_link FROM new_places WHERE app_place_id != '' ORDER BY id",
+    )
     known_by_id = {}
+    submitted_links = {}
     for row in submissions:
+        place_id = str(row.get("app_place_id") or "").lower()
         if str(row.get("place_id") or "").startswith("ChIJ"):
-            known_by_id[str(row.get("app_place_id") or "").lower()] = row["place_id"]
+            known_by_id[place_id] = row["place_id"]
+        link = str(row.get("maps_link") or "")
+        if is_google_maps_link(link):
+            submitted_links[place_id] = link
     for row in known:
         if str(row.get("google_place_id") or "").startswith("ChIJ"):
             known_by_id[str(row.get("place_id") or "").lower()] = row["google_place_id"]
     gallery = list_gallery(token)
-    selected = {item.lower() for item in args.place}
-    skipped = {item.lower() for item in args.skip}
-    short = []
-    for place in places:
-        place_id = str(place.get("id") or "").lower()
-        if not PLACE_ID_RE.match(place_id) or place_id in skipped:
-            continue
-        if selected and place_id not in selected:
-            continue
-        names = gallery.get(place_id, [])
-        if len(names) < args.target:
-            short.append({**place, "id": place_id, "stored": len(names)})
-    print(f"[gallery] {len(short)} places are below {args.target} photos.")
+    ready = eligible_places(places, gallery, submitted_links, args)
+    floors = tuple(range(3, MAX_SLOTS + 1)) if args.weekly else (args.target,)
+    print(f"[gallery] {len(ready)} places are eligible. Photo budget is {args.photo_budget}.")
+    for floor in floors:
+        short = [place for place in ready if place["stored"] < floor]
+        print(f"[gallery] {len(short)} places are below {floor} photos.")
+        if args.dry_run:
+            for place in short[:40]:
+                print(f"[gallery] {place['id']} {place.get('name', '')} {place['stored']}/{floor}")
     if args.dry_run:
-        for place in short:
-            print(f"[gallery] {place['id']} {place.get('name', '')} {place['stored']}/{args.target}")
         return 0
+
     state = {} if args.reset_state else load_state()
     photo_calls = 0
-    for place in short:
-        place_id = place["id"]
-        if state.get(place_id, {}).get("status") == "done" and state[place_id].get("target") == args.target:
-            continue
+    for floor in floors:
         if photo_calls >= args.photo_budget:
-            print(f"[gallery] stopped at the {args.photo_budget} photo-download budget.")
             break
-        names = gallery.get(place_id, [])
-        hashes = set()
-        for name in names:
-            payload = object_bytes(token, f"place-gallery/{place_id}/{name}")
-            if payload:
-                hashes.add(hashlib.sha256(payload).hexdigest())
-        used = {int(SLOT_RE.match(name).group(1)) for name in names if SLOT_RE.match(name)}
-        photos, status = find_photos(api_key, place, known_by_id.get(place_id, ""))
-        added = 0
-        seen_refs = set()
-        for photo in photos:
-            if len(names) + added >= args.target or photo_calls >= args.photo_budget:
+        pending = [place for place in ready if place["stored"] < floor]
+        print(f"[gallery] raising places toward {floor} photos.")
+        for place in pending:
+            place_id = place["id"]
+            if photo_calls >= args.photo_budget:
+                print(f"[gallery] stopped at the {args.photo_budget} photo-download budget.")
                 break
-            reference = photo.get("photo_reference") or ""
-            if not reference or reference in seen_refs:
+            if state.get(place_id, {}).get("status") == "done" and state[place_id].get("target") == floor and not args.weekly:
                 continue
-            seen_refs.add(reference)
-            photo_calls += 1
-            downloaded = download_photo(api_key, reference)
-            if not downloaded:
-                continue
-            payload, content_type = downloaded
-            digest = hashlib.sha256(payload).hexdigest()
-            if digest in hashes:
-                continue
-            slot = next_slot(used)
-            if slot is None:
-                break
-            filename = f"{slot}.{extension_for(content_type)}"
-            put_object(token, f"place-gallery/{place_id}/{filename}", payload, content_type)
-            used.add(slot)
-            hashes.add(digest)
-            added += 1
-        total = len(names) + added
-        state[place_id] = {"status": "done", "target": args.target, "stored": total, "found": status}
-        save_state(state)
-        print(f"[gallery] {place_id} {place.get('name', '')} {total}/{args.target} (+{added}, {status})")
-        time.sleep(0.08)
+            before = place["stored"]
+            total, photo_calls, status = fill_toward(
+                place, floor, token, api_key, gallery, known_by_id, photo_calls, args.photo_budget,
+            )
+            place["stored"] = total
+            state[place_id] = {"status": "done", "target": floor, "stored": total, "found": status}
+            save_state(state)
+            print(f"[gallery] {place_id} {place.get('name', '')} {total}/{floor} (+{total - before}, {status})")
+            time.sleep(0.08)
+        ready.sort(key=lambda item: (item["stored"], item["id"]))
     print(f"[gallery] used {photo_calls} photo downloads.")
     return 0
 
