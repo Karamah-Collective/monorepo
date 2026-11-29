@@ -5601,7 +5601,7 @@ and this log.
 
 ### 2026-11-29 — Stored Google gallery photos
 
-- A newly opened place shows the shimmer skeleton in the banner and three photo-card skeletons while the stored gallery loads. The category thumbnail returns only when that place has no photo. Reduced motion keeps the skeleton still.
+- The place and event banner slot is mandatory. It keeps its 21:9 height from the first frame, shows the shimmer while the photo loads, and falls back to the category thumbnail. It is never removed or collapsed.
 - Place photo galleries use copies stored in the MEDIA R2 bucket at `place-gallery/{placeId}/`. The photo section, expanded viewer, and link-preview banner each show the same Google G on those images. The mark stays visible even when the listing has no Maps link.
 - Google's photo list does not include menu, food, or interior labels, so those types are not invented for stored photos.
 

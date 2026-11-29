@@ -6179,11 +6179,6 @@ body.marker-style-bold .custom-mk {
 .detail-banner-image--placeholder {
   object-fit: fill;
 }
-.detail-banner.detail-banner--placeholder,
-.detail-banner.detail-banner--loading {
-  height: auto;
-  aspect-ratio: auto;
-}
 .detail-banner--loading {
   background:
     linear-gradient(
@@ -6202,8 +6197,12 @@ html.reduce-motion .detail-banner--loading {
   animation: none;
 }
 .detail-banner.detail-banner--placeholder .detail-banner-placeholder,
-.detail-banner.detail-banner--placeholder .detail-banner-image--placeholder {
-  height: auto;
+.detail-banner.detail-banner--placeholder .detail-banner-image--placeholder,
+.detail-banner.detail-banner--loading .detail-banner-placeholder,
+.detail-banner.detail-banner--loading .detail-banner-image--placeholder {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .detail-banner-image--photo {
   position: absolute;

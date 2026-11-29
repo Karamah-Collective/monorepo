@@ -2431,8 +2431,9 @@ export function openPlaceSheet(place, { fromListScrollTop = null } = {}) {
 
   const banner = document.createElement("button");
   banner.type = "button";
-  banner.className = "detail-banner";
+  banner.className = "detail-banner detail-banner--loading";
   banner.disabled = true;
+  banner.setAttribute("aria-busy", "true");
   banner.setAttribute("aria-label", "Loading place photo");
   inner.appendChild(banner);
   _loadDetailBanner(banner, place);
@@ -5524,7 +5525,7 @@ export function openEventDetail(ev, { fromEventsPage = false } = {}) {
   });
   _eventDetailBody.innerHTML = `<div class="pp">
     <div class="pp-inner ev-detail-inner">
-      <button type="button" class="detail-banner" disabled aria-label="No event photo available"></button>
+      <button type="button" class="detail-banner detail-banner--loading" disabled aria-busy="true" aria-label="Loading event photo"></button>
       <div class="detail-content">
         <div class="pp-title-row ev-detail-title-row"></div>
         ${eventLocation}
