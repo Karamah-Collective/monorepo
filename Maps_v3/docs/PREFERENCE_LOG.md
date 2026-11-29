@@ -5589,3 +5589,23 @@ and this log.
 
 - Store each Google link-preview image in the existing `MEDIA` R2 bucket at `place-previews/{placeId}`.
 - Serve that object from `/api/place-preview`. Refresh it from Google only after 30 days, and keep the stored image when Google rate-limits or revokes the old URL.
+
+### 2026-11-28 — Places city headers stay below the action bar
+
+- The desktop Places action bar stays visible while the list scrolls. City and group headers pin directly beneath it.
+- On phone, keep the earlier city-header snap: one active header sticks below the action bar and moves with that bar through its existing transform. Do not recalculate a sticky offset for every scroll frame.
+
+### 2026-11-28 — Prayer card names
+
+- Remove the prayer-name skeleton once the times load. Leaving the shimmer class on the loaded name paints a pale pill over the letters.
+
+### 2026-11-29 — Stored Google gallery photos
+
+- A newly opened place shows the shimmer skeleton in the banner and three photo-card skeletons while the stored gallery loads. The category thumbnail returns only when that place has no photo. Reduced motion keeps the skeleton still.
+- Place photo galleries use copies stored in the MEDIA R2 bucket at `place-gallery/{placeId}/`. The photo section, expanded viewer, and link-preview banner each show the same Google G on those images. The mark stays visible even when the listing has no Maps link.
+- Google's photo list does not include menu, food, or interior labels, so those types are not invented for stored photos.
+
+### 2026-11-28 — Directions from a Places-page place
+
+- Directions from a place opened on the Places page opens the directions panel on the map, the same as a place opened from the map.
+- Closing that place for directions does not reopen the Places list.

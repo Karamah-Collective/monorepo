@@ -103,6 +103,26 @@ async function _getMapsUrl(place) {
   return (await _staticMapsLinks).get(String(place.id)) || "";
 }
 
+async function _loadStoredGallery(place) {
+  const placeId = String(place?.id || "");
+  if (!/^[a-z0-9]{6}$/i.test(placeId)) return [];
+  try {
+    const response = await fetch(`/api/place-gallery?id=${encodeURIComponent(placeId)}`, {
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!response.ok) return [];
+    const { photos = [] } = await response.json();
+    return photos
+      .map((photo) => {
+        const src = _safeMediaUrl(photo.src);
+        return src ? { src, source: "google", sourceUrl: photo.sourceUrl || "" } : null;
+      })
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
 async function _loadGoogleLinkPreview(place, mapsUrl) {
   try {
     if (!mapsUrl && !/^[a-z0-9]{6}$/i.test(String(place.id || ""))) return null;
@@ -139,6 +159,7 @@ function _photoCard(photo, placeName, index, openViewer) {
   image.alt = `${placeName} photo`;
   image.loading = "lazy";
   image.decoding = "async";
+  image.fetchPriority = "low";
   image.referrerPolicy = "no-referrer";
   const settleImage = () => item.classList.remove("skel-bone");
   image.addEventListener("load", settleImage, { once: true });
@@ -160,13 +181,16 @@ function _photoCard(photo, placeName, index, openViewer) {
     item.appendChild(credit);
   }
   if (photo.source === "google") {
-    const provider = document.createElement("a");
+    const sourceUrl = _safeMediaUrl(photo.sourceUrl);
+    const provider = document.createElement(sourceUrl ? "a" : "span");
     provider.className = "pp-media-provider";
-    provider.href = _safeMediaUrl(photo.sourceUrl);
-    provider.target = "_blank";
-    provider.rel = "noopener noreferrer";
+    if (sourceUrl) {
+      provider.href = sourceUrl;
+      provider.target = "_blank";
+      provider.rel = "noopener noreferrer";
+    }
     provider.translate = false;
-    provider.setAttribute("aria-label", "View on Google Maps");
+    provider.setAttribute("aria-label", "Google Maps photo");
     provider.title = "Google Maps";
     provider.innerHTML = GOOGLE_G_LOGO_SVG;
     item.appendChild(provider);
@@ -187,6 +211,17 @@ function _setViewerMetadata(index) {
   const hasMultiple = _viewerPhotos.length > 1;
   _viewerPrevious.hidden = !hasMultiple;
   _viewerNext.hidden = !hasMultiple;
+  const provider = _viewer?.querySelector(".photo-viewer__provider");
+  if (!provider) return;
+  const sourceUrl = photo.source === "google" ? _safeMediaUrl(photo.sourceUrl) : "";
+  provider.hidden = photo.source !== "google";
+  if (sourceUrl) {
+    provider.href = sourceUrl;
+    provider.removeAttribute("aria-disabled");
+  } else {
+    provider.removeAttribute("href");
+    provider.setAttribute("aria-disabled", "true");
+  }
 }
 
 async function _prepareViewerImage(image, index) {
@@ -362,6 +397,7 @@ function _ensureViewer() {
         <span class="photo-viewer__caption"></span>
         <span class="photo-viewer__count" aria-live="polite"></span>
       </div>
+      <a class="photo-viewer__provider pp-media-provider" hidden translate="no" target="_blank" rel="noopener noreferrer" aria-label="View on Google Maps" title="Google Maps">${GOOGLE_G_LOGO_SVG}</a>
     </div>`;
   _viewerViewport = _viewer.querySelector(".photo-viewer__viewport");
   [_viewerActiveSlide, _viewerStandbySlide] = _viewer.querySelectorAll(".photo-viewer__slide");
@@ -518,13 +554,13 @@ export async function openPlacePhotoFromBanner(place, src, returnFocus = null) {
   const placeId = String(place?.id || "");
   const bannerSrc = _safeMediaUrl(src);
   if (!placeId || !bannerSrc) return false;
-  const [manifest, preview] = await Promise.all([
+  const [manifest, gallery] = await Promise.all([
     loadPlaceMediaManifest(placeId, { communityOnly: true }),
-    loadGooglePlacePreview(place),
+    _loadStoredGallery(place),
   ]);
   const photos = [
     ...(manifest.communityPhotos || []).map((photo) => ({ ...photo, source: "community" })),
-    ...(preview ? [preview] : []),
+    ...gallery,
   ];
   const index = photos.findIndex((photo) => _safeMediaUrl(photo.src || photo.url) === bannerSrc);
   if (index < 0) return false;
@@ -602,7 +638,21 @@ export function mountPlaceMedia(host, place, { onLayoutChange = () => {}, onAddP
   header.appendChild(controls);
   const rail = document.createElement("div");
   rail.className = "pp-media-rail";
+  rail.setAttribute("aria-busy", "true");
+  rail.replaceChildren(...Array.from({ length: 3 }, () => {
+    const item = document.createElement("figure");
+    item.className = "pp-media-item pp-media-skeleton skel-bone";
+    item.setAttribute("aria-hidden", "true");
+    return item;
+  }));
   section.append(header, uploadHost, rail);
+  section.classList.add("pp-media--entering");
+  host.appendChild(section);
+  requestAnimationFrame(() => {
+    if (!section.isConnected) return;
+    section.classList.add("pp-media--visible");
+    onLayoutChange();
+  });
 
   const previous = controls.querySelector(".pp-media-nav--previous");
   const next = controls.querySelector(".pp-media-nav--next");
@@ -625,15 +675,8 @@ export function mountPlaceMedia(host, place, { onLayoutChange = () => {}, onAddP
 
   const render = () => {
     const photos = [...community, ...google];
-    if (!section.isConnected) {
-      section.classList.add("pp-media--entering");
-      host.appendChild(section);
-      requestAnimationFrame(() => {
-        section.classList.add("pp-media--visible");
-        onLayoutChange();
-      });
-    }
-    rail.innerHTML = "";
+    rail.replaceChildren();
+    rail.removeAttribute("aria-busy");
     photos.forEach((photo, index) => {
       rail.appendChild(_photoCard(photo, place.name, index, (photoIndex, returnFocus) => {
         openPhotoViewer(photos, place.name, photoIndex, returnFocus);
@@ -642,16 +685,15 @@ export function mountPlaceMedia(host, place, { onLayoutChange = () => {}, onAddP
     section.querySelector(".pp-media-count").textContent = photos.length ? String(photos.length) : "";
     requestAnimationFrame(updateControls);
   };
-  render();
 
   const load = async (force = false) => {
     if (force) invalidatePlaceMediaManifest(place.id);
-    const [data, linkPreview] = await Promise.all([
+    const [data, gallery] = await Promise.all([
       loadPlaceMediaManifest(place.id, { communityOnly: true }),
-      loadGooglePlacePreview(place),
+      _loadStoredGallery(place),
     ]);
     community = (data.communityPhotos || []).map((photo) => ({ ...photo, source: "community" }));
-    google = linkPreview ? [linkPreview] : [];
+    google = gallery;
     render();
   };
 

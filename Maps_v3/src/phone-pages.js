@@ -109,6 +109,8 @@ function _setPageNavScale(progress, actionBarProgress = 0, measuredActionBarHeig
     if (updateLayout) {
       actionBar.style.setProperty("--phone-places-actionbar-top", `${actionBarTop}px`);
       actionBar.style.setProperty("--phone-places-actionbar-height", `${actionBarHeight}px`);
+      const placesScroll = placesScrollElement || document.querySelector("#places-sheet #places-scroll");
+      placesScroll?.style.setProperty("--phone-places-actionbar-height", `${actionBarHeight}px`);
     }
     actionBar.style.setProperty("--phone-places-actionbar-progress", String(actionNext));
     actionBar.style.setProperty("--phone-places-actionbar-shift", `${actionBarHeight * actionNext}px`);
@@ -1148,7 +1150,10 @@ function _setPrayerSkeleton(loading) {
   state.querySelectorAll(".skel-bone, .phone-prayer-card-meta-separator").forEach((element) => {
     if (element.classList.contains("phone-prayer-card-meta-separator")) element.hidden = loading;
     else if (loading) element.setAttribute("aria-hidden", "true");
-    else element.removeAttribute("aria-hidden");
+    else {
+      element.classList.remove("skel-bone");
+      element.removeAttribute("aria-hidden");
+    }
   });
 }
 

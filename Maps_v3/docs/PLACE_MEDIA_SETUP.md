@@ -17,7 +17,7 @@ browser then lazy-loads each protected `/api/review-image` or
 1. Open Cloudflare Dashboard.
 2. Go to **R2 Object Storage** and choose **Create bucket**.
 3. Name the production bucket `manarah-media`.
-4. Do not enable public access or create a custom domain. Images are served through `/api/review-image`, `/api/place-photo`, and `/api/place-preview`, which only expose published media. Google link-preview bytes are stored at `place-previews/{placeId}` in this same bucket.
+4. Do not enable public access or create a custom domain. Images are served through `/api/review-image`, `/api/place-photo`, `/api/place-preview`, and `/api/place-gallery`, which only expose published media. Google link-preview bytes are stored at `place-previews/{placeId}`. Google gallery photos are stored at `place-gallery/{placeId}/{n}.jpg` in this same bucket.
 5. For Preview, create a separate bucket such as `manarah-media-preview` so test uploads never enter production storage.
 
 ## 2. Bind R2 to the Maps Pages project
@@ -84,3 +84,25 @@ Turning the setting off stops new Google photo requests immediately. Community p
   deletion takes effect on the next request. Standalone photos use the same
   private R2 delivery boundary and are independently stored from reviews.
 - Deleting a place removes its review-media and standalone-photo objects.
+
+## Fill missing Google gallery photos
+
+`scripts/fill_place_gallery.py` checks production R2 for places below a photo
+target, then downloads only the missing Google photos. It stores them at
+`place-gallery/{placeId}/{1-8}.jpg` and skips a download when its SHA-256
+matches a photo already stored for that place. The gallery endpoint serves at
+most eight photos, which is also the maximum useful target.
+
+Put `MAPS_API_KEY` and `CLOUDFLARE_API_TOKEN` in `Maps_v3/.dev.vars`. Then run:
+
+```sh
+python Maps_v3/scripts/fill_place_gallery.py --dry-run
+python Maps_v3/scripts/fill_place_gallery.py --target 3 --photo-budget 60
+python Maps_v3/scripts/fill_place_gallery.py --target 8 --photo-budget 900
+```
+
+Keep `--photo-budget` under the unused part of the monthly 1,000 Place Photo
+cap. A finished place is recorded in the local temp state file, so rerunning
+the same target does not call Google again. Use `--reset-state` after raising
+the target. `kot.ITIS` (`cpzakb`) is skipped unless you pass a different
+`--skip` list.

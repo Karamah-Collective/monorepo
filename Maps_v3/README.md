@@ -30,6 +30,7 @@ A community-driven Progressive Web App for discovering halal food, shops, and pr
 - [CSS & Design System](#css--design-system)
 - [Testing](#testing)
 - [Deployment](#deployment)
+- [Fill missing Google gallery photos](#fill-missing-google-gallery-photos)
 - [Contributing](#contributing)
 
 ---
@@ -881,7 +882,41 @@ Tests run against Chrome, Firefox, Safari (WebKit), and Mobile Chrome by default
 
 ## Deployment
 
-The app is deployed to Cloudflare Pages via Git integration. Every push to `main` triggers a production build.
+Production is the Cloudflare Pages project `manarah-v3`. A push to `main` does
+not rebuild that site. Follow [DEPLOYMENT.md](../DEPLOYMENT.md): commit the
+reviewed source, then sync and push the generated `deploy` branch.
+
+The 844 stored gallery photos are already in the production R2 bucket
+`manarah-media`. They are not part of the Git build. After the gallery function
+in this working tree is released, opening a place reads those objects through
+`/api/place-gallery` and shows the Google G on each one. No Google request is
+needed for a photo that is already stored.
+
+## Fill missing Google gallery photos
+
+`scripts/fill_place_gallery.py` finds enabled places with fewer than the target
+number of photos in `place-gallery/{placeId}/`. It downloads only the missing
+photos, stores them in slots `1` through `8`, and skips a file when its SHA-256
+matches a photo already stored for that place. It also skips a repeated Google
+photo reference and a Google match more than 500 meters from the saved
+coordinates.
+
+The script reads `MAPS_API_KEY` and `CLOUDFLARE_API_TOKEN` from
+`Maps_v3/.dev.vars`. It does not print either secret. Keep
+`--photo-budget` inside the unused part of the monthly 1,000 Place Photo cap.
+A stopped run resumes from the local temp state file. `kot.ITIS` (`cpzakb`)
+stays skipped unless you pass a different `--skip` list.
+
+```sh
+python Maps_v3/scripts/fill_place_gallery.py --dry-run --target 3
+python Maps_v3/scripts/fill_place_gallery.py --target 3 --photo-budget 60
+python Maps_v3/scripts/fill_place_gallery.py --target 8 --photo-budget 900 --reset-state
+```
+
+Use `--reset-state` when you raise the target. More detail is in
+[Place media setup](docs/PLACE_MEDIA_SETUP.md).
+
+The app is deployed to Cloudflare Pages via Git integration.
 
 ### Build Command
 

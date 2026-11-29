@@ -19,6 +19,11 @@ test.describe("place media layout", () => {
       contentType: "application/json",
       body: JSON.stringify({ previews: {} }),
     }));
+    await page.route("**/api/place-gallery**", (route) => route.fulfill({
+      status: 404,
+      contentType: "application/json",
+      body: JSON.stringify({ photos: [] }),
+    }));
 
     const result = await page.evaluate(async () => {
       const host = document.createElement("div");

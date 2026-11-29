@@ -1,7 +1,7 @@
 import { isNative } from "./capacitor-bridge.js";
 import { focusMapPoint, map, scheduleMapViewportSync } from "./map-init.js";
 import { appSettingsReady, getAppSettings, getExpandedSearchTerms } from "./app-settings.js";
-import { PLACE_CONFIG, iconContent, makePlaceMarkerHTML, getThemeRailShopPurple, typeIcon } from "./icons.js";
+import { PLACE_CONFIG, iconContent, makePlaceMarkerHTML, getThemeRailShopPurple, typeIcon, GOOGLE_G_LOGO_SVG } from "./icons.js";
 import { esc, escA, copyToClipboard, showToast, showActionToast, hideLoadingToast, buildShareUrl, shareUrl, encryptToken, decryptToken, _decodeLegacyToken, decodeCompactRoute, decodeCompactPin, initSheetDrag, animateSheetHeight, animateElementHeight, getSavedPins, removeSavedPin, haversineDistance, getTurnstileToken, requestLocation, getHomeLocation, getCurrentLocationState, showConfirmDialog, hasGeolocation, getCurrentPosition, isReduceMotionActive } from "./utils.js";
 import { TURNSTILE_SITE_KEY, isInsideFinland } from "./config.js";
 import { setActiveTab, refreshHeatmapSource, isHeatmapActive, syncHomeMarker, showCurrentLocation } from "./map-controls.js";
@@ -368,10 +368,26 @@ function _scrollPlaceReviewsIntoView(section) {
   });
 }
 
+function _markGoogleBanner(banner, mapsUrl) {
+  if (!banner || banner.querySelector(".detail-banner-provider")) return;
+  const provider = document.createElement("a");
+  provider.className = "detail-banner-provider pp-media-provider";
+  provider.href = mapsUrl || "https://maps.google.com";
+  provider.target = "_blank";
+  provider.rel = "noopener noreferrer";
+  provider.translate = false;
+  provider.setAttribute("aria-label", "View on Google Maps");
+  provider.title = "Google Maps";
+  provider.innerHTML = GOOGLE_G_LOGO_SVG;
+  provider.addEventListener("click", (event) => event.stopPropagation());
+  banner.append(provider);
+}
+
 function _loadDetailBanner(banner, place, placeholderCategory) {
   if (!banner) return;
   banner.disabled = true;
-  banner.classList.add("detail-banner--placeholder");
+  banner.classList.add("detail-banner--loading");
+  banner.setAttribute("aria-busy", "true");
   const category = placeholderCategory || (place?.type === "restaurant" ? "Food" : SERVICE_TYPES.has(place?.type) ? "Services" : "Spaces");
   const placeholders = ["Light", "Dark"].map((theme) => {
     const filename = `Manarah_${category}_${theme}_21x9`;
@@ -393,6 +409,9 @@ function _loadDetailBanner(banner, place, placeholderCategory) {
   });
   banner.replaceChildren(...placeholders);
   if (!place) {
+    banner.classList.remove("detail-banner--loading");
+    banner.classList.add("detail-banner--placeholder");
+    banner.removeAttribute("aria-busy");
     banner.setAttribute("aria-label", "No photo available");
     return;
   }
@@ -403,6 +422,9 @@ function _loadDetailBanner(banner, place, placeholderCategory) {
       const preview = await loadGooglePlacePreview(place);
       if (!banner.isConnected) return;
       if (!preview?.src) {
+        banner.classList.remove("detail-banner--loading");
+        banner.classList.add("detail-banner--placeholder");
+        banner.removeAttribute("aria-busy");
         banner.setAttribute("aria-label", "No photo available");
         return;
       }
@@ -411,9 +433,15 @@ function _loadDetailBanner(banner, place, placeholderCategory) {
       image.alt = "";
       image.setAttribute("aria-hidden", "true");
       image.decoding = "async";
+      image.loading = "eager";
+      image.fetchPriority = "high";
       image.referrerPolicy = "no-referrer";
       image.addEventListener("error", () => {
-        if (banner.isConnected) banner.setAttribute("aria-label", "No photo available");
+        if (!banner.isConnected) return;
+        banner.classList.remove("detail-banner--loading");
+        banner.classList.add("detail-banner--placeholder");
+        banner.removeAttribute("aria-busy");
+        banner.setAttribute("aria-label", "No photo available");
       }, { once: true });
       image.addEventListener("load", () => {
         if (!banner.isConnected) return;
@@ -421,10 +449,12 @@ function _loadDetailBanner(banner, place, placeholderCategory) {
         const reveal = () => {
           if (!banner.isConnected) return;
           banner.classList.add("detail-banner--photo");
-          banner.classList.remove("detail-banner--placeholder");
+          banner.classList.remove("detail-banner--loading", "detail-banner--placeholder");
+          banner.removeAttribute("aria-busy");
           banner.disabled = false;
           banner.setAttribute("aria-label", category === "Events" ? "View event venue photo" : `View photos of ${place.name}`);
         };
+        _markGoogleBanner(banner, preview.sourceUrl);
         if (isReduceMotionActive()) reveal();
         else requestAnimationFrame(reveal);
         banner.addEventListener("click", (event) => {
@@ -435,7 +465,11 @@ function _loadDetailBanner(banner, place, placeholderCategory) {
       image.src = preview.src;
     })
     .catch(() => {
-      if (banner.isConnected) banner.setAttribute("aria-label", "No photo available");
+      if (!banner.isConnected) return;
+      banner.classList.remove("detail-banner--loading");
+      banner.classList.add("detail-banner--placeholder");
+      banner.removeAttribute("aria-busy");
+      banner.setAttribute("aria-label", "No photo available");
     });
 }
 
@@ -2755,8 +2789,11 @@ export function openPlaceSheet(place, { fromListScrollTop = null } = {}) {
     document.getElementById("dir-to").value = place.name;
     placeDestMarker(place.lng, place.lat);
     updateGoButton();
+    // Directions replaces the place, including one opened from the Places page.
+    // Clearing the list return keeps closePlaceSheet from reopening that page.
+    _placeSheetFromListScrollTop = null;
     closePlaceSheet();
-    closePlacesSheet();
+    closePlacesSheet({ keepPage: true });
     openDirPanel();
   });
 
@@ -3328,6 +3365,7 @@ window.addEventListener("hf:current-location-updated", () => {
 });
 
 export function openPlacesSheet() {
+  _syncDesktopPlacesHeaderOffset();
   if (placesSheet._hideTimeout) { clearTimeout(placesSheet._hideTimeout); placesSheet._hideTimeout = null; }
   _setPlacesListFocus(false, { snap: false });
   const dirPanel = document.getElementById("dir-panel");
@@ -3700,6 +3738,13 @@ function _isPhonePlacesViewport() {
   return window.matchMedia?.("(max-width: 768px)")?.matches || window.innerWidth <= 768;
 }
 
+function _syncDesktopPlacesHeaderOffset() {
+  const filters = document.getElementById("places-filters");
+  const scroll = document.getElementById("places-scroll");
+  if (!filters || !scroll || _isPhonePlacesViewport()) return;
+  scroll.style.setProperty("--places-actionbar-height", `${filters.offsetHeight}px`);
+}
+
 function _setPlacesListFocus(active, { snap = true } = {}) {
   const next = Boolean(active && _isPhonePlacesViewport());
   if (next && activeTypeFilter !== "all" && activeTypeFilter !== "saved" && !_listFocusTypeFilters.size) {
@@ -3882,7 +3927,9 @@ placesListFocusBtn?.addEventListener("click", (e) => {
 });
 
 window.addEventListener("resize", () => {
-  if (!_isPhonePlacesViewport() && placesSheet.classList.contains("places-list-focus")) {
+  if (_isPhonePlacesViewport()) return;
+  _syncDesktopPlacesHeaderOffset();
+  if (placesSheet.classList.contains("places-list-focus")) {
     _setPlacesListFocus(false);
   }
 });

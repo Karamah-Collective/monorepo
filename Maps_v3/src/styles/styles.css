@@ -5213,8 +5213,13 @@ body.dark-mode .pf-timeline-map .maplibregl-canvas {
 #places-scroll > #places-filters {
   position: sticky;
   top: 0;
-  z-index: var(--z-sticky);
+  z-index: calc(var(--z-sticky) + 1);
   background: var(--surface);
+}
+@media (min-width: 769px) {
+  #places-sheet:not(.places-list-focus) #places-list li.pl-city-hdr {
+    top: var(--places-actionbar-height, 0px);
+  }
 }
 
 #place-sheet-body {
@@ -6174,9 +6179,27 @@ body.marker-style-bold .custom-mk {
 .detail-banner-image--placeholder {
   object-fit: fill;
 }
-.detail-banner.detail-banner--placeholder {
+.detail-banner.detail-banner--placeholder,
+.detail-banner.detail-banner--loading {
   height: auto;
   aspect-ratio: auto;
+}
+.detail-banner--loading {
+  background:
+    linear-gradient(
+      105deg,
+      var(--surface-2) 30%,
+      color-mix(in srgb, var(--surface-3) 50%, var(--surface-2)) 50%,
+      var(--surface-2) 70%
+    );
+  background-size: 200% 100%;
+  animation: shimmer 1.6s ease-in-out infinite;
+}
+.detail-banner--loading .detail-banner-placeholder {
+  display: none;
+}
+html.reduce-motion .detail-banner--loading {
+  animation: none;
 }
 .detail-banner.detail-banner--placeholder .detail-banner-placeholder,
 .detail-banner.detail-banner--placeholder .detail-banner-image--placeholder {
@@ -6193,8 +6216,19 @@ body.marker-style-bold .custom-mk {
   opacity: 1;
   transform: none;
 }
+.detail-banner-provider {
+  z-index: 2;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 280ms var(--ease-expo);
+}
+.detail-banner--photo .detail-banner-provider {
+  opacity: 1;
+  pointer-events: auto;
+}
 @media (prefers-reduced-motion: reduce) {
-  .detail-banner-image--photo {
+  .detail-banner-image--photo,
+  .detail-banner-provider {
     transform: none;
     transition: opacity 120ms linear;
   }
@@ -6317,6 +6351,10 @@ body.dark-mode .detail-banner-placeholder--dark {
   scrollbar-width: none;
 }
 .pp-media-rail::-webkit-scrollbar { display: none; }
+.pp-media-skeleton {
+  pointer-events: none;
+  background: transparent;
+}
 .pp-media-item {
   position: relative;
   width: var(--place-media-card-w);
@@ -6456,6 +6494,14 @@ body.dark-mode .detail-banner-placeholder--dark {
   top: calc(var(--sp-7) + var(--sp-4) + var(--sp-3));
   right: var(--sp-4);
 }
+.photo-viewer__provider {
+  position: absolute;
+  top: calc(var(--sp-7) + var(--sp-4) + var(--sp-3));
+  left: var(--sp-4);
+  z-index: var(--z-sub-ui);
+}
+.photo-viewer__provider[hidden] { display: none; }
+.photo-viewer__provider[aria-disabled="true"] { pointer-events: none; }
 .photo-viewer__nav {
   top: 50%;
   transform: translateY(-50%);
@@ -6506,7 +6552,8 @@ body.dark-mode .detail-banner-placeholder--dark {
     max-height: none;
     border-radius: 0;
   }
-  .photo-viewer__close { top: calc(var(--safe-t) + var(--sp-4)); }
+  .photo-viewer__close,
+  .photo-viewer__provider { top: calc(var(--safe-t) + var(--sp-4)); }
   .photo-viewer__meta { bottom: calc(var(--safe-b) + var(--sp-4)); }
 }
 .pp-icon {
@@ -14375,6 +14422,9 @@ body.dark-mode .eid-popup-wrap .maplibregl-popup-content::after {
     top: auto;
     z-index: var(--z-sticky);
     transform: none;
+  }
+  #places-sheet.phone-page-surface #places-scroll {
+    --phone-places-actionbar-height: 0px;
   }
   #places-sheet.phone-page-surface #places-list li.pl-city-hdr.phone-places-city-active {
     position: sticky;
