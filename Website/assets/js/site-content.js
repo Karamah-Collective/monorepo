@@ -1,5 +1,9 @@
 import { WEBSITE_FIELDS, publicWebsiteContent } from "./content-schema.mjs";
 
+const previewParams = new URLSearchParams(window.location.search);
+const previewMode = previewParams.get("preview") === "admin";
+const previewParentOrigin = previewParams.get("previewOrigin") || "*";
+
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (ch) => ({
     "&": "&amp;",
@@ -364,7 +368,21 @@ export function applyWebsiteContent(raw) {
 window.addEventListener("karamah:privacy-loaded", () => {
   if (window.__KARAMAH_WEBSITE_CONTENT__) applyWebsiteContent(window.__KARAMAH_WEBSITE_CONTENT__);
 });
+if (previewMode) {
+  window.addEventListener("message", (event) => {
+    if (event.source !== window.parent || (previewParentOrigin !== "*" && event.origin !== previewParentOrigin)) return;
+    if (event.data?.type === "kc-website-preview-request-ready") {
+      window.parent.postMessage({ type: "kc-website-preview-ready" }, previewParentOrigin);
+      return;
+    }
+    if (event.data?.type === "kc-website-preview-content") applyWebsiteContent(event.data.content);
+  });
+}
 async function load() {
+  if (previewMode) {
+    window.parent.postMessage({ type: "kc-website-preview-ready" }, previewParentOrigin);
+    return;
+  }
   try {
     const response = await fetch("/api/content", { signal: AbortSignal.timeout(12000) });
     if (!response.ok) return;

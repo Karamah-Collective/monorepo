@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { WEBSITE_FIELDS, publicWebsiteContent, validateWebsiteContent } from '../../../Website/assets/js/content-schema.mjs';
 import { useWebsiteContent, useWebsiteMutation } from '../api/website.js';
+import { websiteOrigin } from '../api/website-client.js';
 import WebsitePageHeader, { WebsiteError } from '../components/WebsitePageHeader.jsx';
 import { LoadingState } from '../components/QueryState.jsx';
 import { useToast } from '../components/Toast.jsx';
@@ -12,6 +13,12 @@ const groups = [...new Set(editableFields.map(([, field]) => field.group))];
 
 function clone(value) {
   return JSON.parse(JSON.stringify(value));
+}
+const cardKeys = new WeakMap();
+let nextCardKey = 0;
+function cardKey(row) {
+  if (!cardKeys.has(row)) cardKeys.set(row, ++nextCardKey);
+  return cardKeys.get(row);
 }
 function fieldLabel(key) {
   return key.replace(/([A-Z])/g, ' $1').replace(/^./, letter => letter.toUpperCase());
@@ -231,19 +238,49 @@ function ImageFieldEditor({ id, label, value, cropValue = '50,50', maxLength, on
 function CardListEditor({ id, field, value, onChange }) {
   const rows = Array.isArray(value) ? value : [];
   const [templateIndex, setTemplateIndex] = useState(0);
+  const [dragIndex, setDragIndex] = useState(null);
+  const [dropIndex, setDropIndex] = useState(null);
+  const [dragMessage, setDragMessage] = useState('');
   const templates = field.cardTemplates || [{ label: 'Card', description: 'A standard card.', value: blankCard(field) }];
   const selectedTemplate = templates[templateIndex] || templates[0];
   const rowMax = Number(field.rowMax) || 0;
   const nextPlacement = rowMax ? (rows.length % rowMax === 0 ? `Next card starts row ${Math.floor(rows.length / rowMax) + 1}.` : `Next card stays on row ${Math.floor(rows.length / rowMax) + 1}.`) : '';
   const updateRow = (index, key, nextValue) => onChange(rows.map((row, i) => i === index ? { ...row, [key]: nextValue } : row));
+  const cardTitle = (row, index) => row.title || row.label || `Card ${index + 1}`;
   const move = (index, dir) => {
     const next = [...rows];
     const [item] = next.splice(index, 1);
     next.splice(index + dir, 0, item);
     onChange(next);
   };
+  const clearDrag = () => {
+    setDragIndex(null);
+    setDropIndex(null);
+  };
+  const startDrag = (event, index) => {
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', String(index));
+    setDragIndex(index);
+    setDragMessage(`Dragging ${cardTitle(rows[index], index)}.`);
+  };
+  const dropAt = (event, index) => {
+    event.preventDefault();
+    const from = Number.isInteger(dragIndex) ? dragIndex : Number(event.dataTransfer.getData('text/plain'));
+    if (!Number.isInteger(from) || from < 0 || from >= rows.length || from === index) {
+      clearDrag();
+      return;
+    }
+    const next = [...rows];
+    const [item] = next.splice(from, 1);
+    const target = from < index ? index - 1 : index;
+    next.splice(target, 0, item);
+    onChange(next);
+    setDragMessage(`Moved ${cardTitle(item, from)} to position ${target + 1}.`);
+    clearDrag();
+  };
   return <div className="website-card-list-field">
     <div className="website-card-list-head">
+      <span className="website-content-block-kicker">CONTENT BLOCKS</span>
       <div><label id={`${id}-label`}>{field.label}</label><small>{rows.length} / {field.maxItems}{field.rowHint ? ` · ${field.rowHint}` : ''}{nextPlacement ? ` ${nextPlacement}` : ''}</small></div>
       <div className="website-add-card-controls">
         <select aria-label={`Card type for ${field.label}`} value={templateIndex} onChange={event => setTemplateIndex(Number(event.target.value))}>
@@ -252,10 +289,14 @@ function CardListEditor({ id, field, value, onChange }) {
         <button type="button" className="pp-btn" disabled={rows.length >= field.maxItems} title={selectedTemplate.description} onClick={() => onChange([...rows, blankCard(field, templateIndex)])}><Icons.plusCircle size={15}/>Add card</button>
       </div>
     </div>
-    <div className="website-card-list" role="group" aria-labelledby={`${id}-label`}>
-      {rows.map((row, index) => <article className="website-content-card-editor" key={index}>
+    <small id={`${id}-drag-hint`} className="website-card-list-hint"><Icons.rows size={14}/>Drag blocks to set their visitor-facing order. Use the arrow controls when working by keyboard.</small>
+    <div className="website-card-list" role="list" aria-labelledby={`${id}-label`} style={{ '--website-card-columns': Math.max(1, Math.min(rowMax || 2, 2)) }}>
+      {rows.map((row, index) => <article className={`website-content-card-editor${dragIndex === index ? ' is-dragging' : ''}${dropIndex === index ? ' is-drop-target' : ''}`} key={cardKey(row)} role="listitem" onDragOver={event => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; if (dragIndex !== null && dragIndex !== index) setDropIndex(index); }} onDrop={event => dropAt(event, index)}>
         <header>
-          <strong>{row.title || row.label || `Card ${index + 1}`}</strong>
+          <div className="website-content-card-heading">
+            <button type="button" className="website-card-drag-handle" draggable="true" aria-describedby={`${id}-drag-hint`} aria-label={`Drag ${cardTitle(row, index)} to reorder`} title="Drag to reorder" onDragStart={event => startDrag(event, index)} onDragEnd={clearDrag}><Icons.rows size={16}/></button>
+            <div><span>BLOCK {String(index + 1).padStart(2, '0')}</span><strong>{cardTitle(row, index)}</strong></div>
+          </div>
           <span>
             <button type="button" className="icon-button" aria-label="Move card up" disabled={index === 0} onClick={() => move(index, -1)}>↑</button>
             <button type="button" className="icon-button" aria-label="Move card down" disabled={index === rows.length - 1} onClick={() => move(index, 1)}>↓</button>
@@ -275,7 +316,54 @@ function CardListEditor({ id, field, value, onChange }) {
         </div>
       </article>)}
     </div>
+    <p className="sr-only" aria-live="polite">{dragMessage}</p>
   </div>;
+}
+
+function WebsiteLivePreview({ draft }) {
+  const frameRef = useRef(null);
+  const [previewState, setPreviewState] = useState('loading');
+  const ready = previewState === 'ready';
+  const unavailable = previewState === 'unavailable';
+  const targetOrigin = new URL(websiteOrigin, window.location.origin).origin;
+  const previewUrl = `${websiteOrigin}/?preview=admin&previewOrigin=${encodeURIComponent(window.location.origin)}`;
+  const requestReady = () => frameRef.current?.contentWindow?.postMessage({ type: 'kc-website-preview-request-ready' }, targetOrigin);
+
+  useLayoutEffect(() => {
+    const onMessage = event => {
+      if (event.source !== frameRef.current?.contentWindow || event.origin !== targetOrigin || event.data?.type !== 'kc-website-preview-ready') return;
+      setPreviewState('ready');
+    };
+    window.addEventListener('message', onMessage);
+    requestReady();
+    return () => window.removeEventListener('message', onMessage);
+  }, [targetOrigin]);
+
+  useEffect(() => {
+    if (ready) return undefined;
+    const timeout = window.setTimeout(() => setPreviewState('unavailable'), 8000);
+    return () => window.clearTimeout(timeout);
+  }, [ready]);
+
+  useEffect(() => {
+    if (!ready) return;
+    frameRef.current?.contentWindow?.postMessage({ type: 'kc-website-preview-content', content: draft }, targetOrigin);
+  }, [draft, ready, targetOrigin]);
+
+  return <aside className="website-live-preview" aria-label="Live website preview">
+    <header className="website-live-preview-header">
+      <div>
+        <span className="website-content-block-kicker">LIVE WEBSITE</span>
+        <h2>Public preview</h2>
+        <p><span className={`website-preview-status${ready ? ' is-ready' : ''}${unavailable ? ' is-error' : ''}`}><span />{ready ? 'Live preview' : unavailable ? 'Preview unavailable' : 'Loading preview'}</span> {unavailable ? 'Start npm run dev:admin from the repository root, then refresh.' : 'Updates as you edit. Nothing is published until you choose Publish changes.'}</p>
+      </div>
+      <a className="pp-btn" href={websiteOrigin} target="_blank" rel="noreferrer">Open site</a>
+    </header>
+    <div className="website-live-preview-frame">
+      <iframe ref={frameRef} onLoad={requestReady} title="Live public website preview" src={previewUrl} sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" />
+      {unavailable && <div className="website-live-preview-offline" role="status"><strong>Website worker is offline</strong><span>Run <code>npm run dev:admin</code> from the repository root.</span></div>}
+    </div>
+  </aside>;
 }
 
 function ContentEditor({ published }) {
@@ -312,18 +400,21 @@ function ContentEditor({ published }) {
       <button type="button" className="pp-btn" disabled={!dirty || save.isPending} onClick={() => { if (window.confirm('Discard all unpublished website changes?')) { setDraft(clone(baseline)); setError(''); save.reset(); } }}>Discard</button>
       <button type="submit" className="pp-btn pp-btn-primary" disabled={!dirty || save.isPending}><Icons.globe size={16}/>{save.isPending ? 'Publishing…' : 'Publish changes'}</button>
     </div>
-    <div className="website-content-layout">
-      <nav className="website-content-tabs pp-section-tabs" role="tablist" aria-label="Website sections">{groups.map(name => <button type="button" role="tab" key={name} aria-selected={group === name} onClick={() => setGroup(name)}>{name}</button>)}</nav>
-      <section className="website-content-fields pp-tab-panel" key={group} role="tabpanel" aria-labelledby="content-group-title">
-        <div className="website-content-section-heading"><span className="eyebrow">WEBSITE CONTENT</span><h2 id="content-group-title">{group}</h2><p>Edit the words and visibility visitors see. Publishing applies all sections together.</p></div>
-        <fieldset disabled={save.isPending}>{editableFields.filter(([, field]) => field.group === group && field.type !== 'hidden').map(([key, field]) => field.type === 'boolean' ?
-          <label className="website-toggle-field" key={key}><span>{field.label}</span><input type="checkbox" checked={draft[key]} onChange={e => setDraft({ ...draft, [key]: e.target.checked })}/></label> :
-          field.type === 'cards' ? <CardListEditor key={key} id={`content-${key}`} field={field} value={draft[key]} onChange={value => setDraft({ ...draft, [key]: value })}/> :
-          field.type === 'image' ? <ImageFieldEditor key={key} id={`content-${key}`} label={field.label} maxLength={field.maxLength} value={draft[key]} cropValue={draft.ticketImageCrop} onChange={value => setDraft({ ...draft, [key]: value })} onCropChange={value => setDraft({ ...draft, ticketImageCrop: value })}/> :
-          <div className="pp-field" key={key}><label htmlFor={`content-${key}`}>{field.label}</label>{field.maxLength > 300 && field.type !== 'url' ? <textarea id={`content-${key}`} rows={field.maxLength > 500 ? 5 : 3} maxLength={field.maxLength} value={draft[key]} onChange={e => setDraft({ ...draft, [key]: e.target.value })}/> : <input id={`content-${key}`} type={field.type === 'url' ? 'url' : 'text'} maxLength={field.maxLength} value={draft[key]} placeholder={field.type === 'url' ? 'https://...' : ''} onChange={e => setDraft({ ...draft, [key]: e.target.value })}/>}<small className="pp-field-hint">{String(draft[key] || '').length} / {field.maxLength}</small></div>
-        )}</fieldset>
-        {(error || save.error) && <p className="pp-error-text" role="alert">{error || save.error.message}</p>}
-      </section>
+    <div className="website-content-editor-grid">
+      <div className="website-content-layout">
+        <nav className="website-content-tabs pp-section-tabs" role="tablist" aria-label="Website sections">{groups.map(name => <button type="button" role="tab" key={name} aria-selected={group === name} onClick={() => setGroup(name)}>{name}</button>)}</nav>
+        <section className="website-content-fields pp-tab-panel" key={group} role="tabpanel" aria-labelledby="content-group-title">
+          <div className="website-content-section-heading"><span className="eyebrow">WEBSITE CONTENT</span><h2 id="content-group-title">{group}</h2><p>Edit the words and visibility visitors see. Publishing applies all sections together.</p></div>
+          <fieldset disabled={save.isPending}>{editableFields.filter(([, field]) => field.group === group && field.type !== 'hidden').map(([key, field]) => field.type === 'boolean' ?
+            <label className="website-toggle-field" key={key}><span>{field.label}</span><input type="checkbox" checked={draft[key]} onChange={e => setDraft({ ...draft, [key]: e.target.checked })}/></label> :
+            field.type === 'cards' ? <CardListEditor key={key} id={`content-${key}`} field={field} value={draft[key]} onChange={value => setDraft({ ...draft, [key]: value })}/> :
+            field.type === 'image' ? <ImageFieldEditor key={key} id={`content-${key}`} label={field.label} maxLength={field.maxLength} value={draft[key]} cropValue={draft.ticketImageCrop} onChange={value => setDraft({ ...draft, [key]: value })} onCropChange={value => setDraft({ ...draft, ticketImageCrop: value })}/> :
+            <div className="pp-field" key={key}><label htmlFor={`content-${key}`}>{field.label}</label>{field.maxLength > 300 && field.type !== 'url' ? <textarea id={`content-${key}`} rows={field.maxLength > 500 ? 5 : 3} maxLength={field.maxLength} value={draft[key]} onChange={e => setDraft({ ...draft, [key]: e.target.value })}/> : <input id={`content-${key}`} type={field.type === 'url' ? 'url' : 'text'} maxLength={field.maxLength} value={draft[key]} placeholder={field.type === 'url' ? 'https://...' : ''} onChange={e => setDraft({ ...draft, [key]: e.target.value })}/>}<small className="pp-field-hint">{String(draft[key] || '').length} / {field.maxLength}</small></div>
+          )}</fieldset>
+          {(error || save.error) && <p className="pp-error-text" role="alert">{error || save.error.message}</p>}
+        </section>
+      </div>
+      <WebsiteLivePreview draft={draft}/>
     </div>
   </form>;
 }

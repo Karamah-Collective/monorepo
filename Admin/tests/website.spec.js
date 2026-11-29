@@ -21,6 +21,13 @@ async function mockWebsite(page, fail = false) {
       return {success:true,revision};
     }
   ` }));
+  await page.route('https://website.example.test/**', route => route.fulfill({ contentType: 'text/html', body: `<!doctype html><body><script>
+    const target = new URLSearchParams(location.search).get('previewOrigin') || '*';
+    parent.postMessage({ type: 'kc-website-preview-ready' }, target);
+    window.addEventListener('message', event => {
+      if (event.data?.type === 'kc-website-preview-content') document.body.dataset.previewTitle = event.data.content.heroTitle || '';
+    });
+  </script></body>` }));
 }
 
 test('team directory exposes the published member record without private profile data', async ({ page }) => {
@@ -50,7 +57,9 @@ test('members save their own profile with per-field publication choices', async 
 test('content drafts survive section changes and publish with the loaded revision', async ({ page }) => {
   await mockWebsite(page);
   await page.goto('/website/content');
+  await expect(page.getByText('Live preview')).toBeVisible();
   await page.getByLabel('Main headline').fill('Together, we make room.');
+  await expect(page.frameLocator('iframe[title="Live public website preview"]').locator('body')).toHaveAttribute('data-preview-title', 'Together, we make room.');
   await page.getByRole('tab', { name: 'Programs', exact: true }).click();
   await page.getByRole('button', { name: 'Add card' }).click();
   await page.locator('.website-content-card-editor').last().getByLabel('Title').fill('Community kitchen');
@@ -63,6 +72,27 @@ test('content drafts survive section changes and publish with the loaded revisio
   await expect(page.getByText('All changes published')).toBeVisible();
   expect(await page.evaluate(() => window.__websiteMutation)).toMatchObject({ action: 'save-content', body: { revision: 1, content: { heroTitle: 'Together, we make room.', aboutVisible: false, programCards: expect.arrayContaining([expect.objectContaining({ title: 'Community kitchen' })]) } } });
   await page.screenshot({ path: 'test-results/website-content-desktop.png', fullPage: true });
+});
+
+test('content blocks can be reordered by dragging', async ({ page }) => {
+  await mockWebsite(page);
+  await page.goto('/website/content');
+  await page.getByRole('tab', { name: 'Programs', exact: true }).click();
+  const blocks = page.locator('.website-content-card-editor');
+  await page.evaluate(() => {
+    const blocks = [...document.querySelectorAll('.website-content-card-editor')];
+    const source = blocks[0].querySelector('.website-card-drag-handle');
+    const transfer = new DataTransfer();
+    source.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: transfer }));
+    blocks[2].dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    blocks[2].dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    source.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: transfer }));
+  });
+  await expect(blocks.nth(0).getByLabel('Title')).toHaveValue('Manarah');
+  await expect(blocks.nth(1).getByLabel('Title')).toHaveValue('Janazah Initiative');
+  await page.getByRole('button', { name: 'Publish changes' }).click();
+  await expect(page.getByText('All changes published')).toBeVisible();
+  expect(await page.evaluate(() => window.__websiteMutation.body.content.programCards.map(card => card.title))).toEqual(['Manarah', 'Janazah Initiative', 'Fajr Journal Club', 'Neurodiverse Muslims']);
 });
 
 test('single ticket controls publish from the content editor', async ({ page }) => {

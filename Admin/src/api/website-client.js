@@ -1,6 +1,6 @@
 import { auth } from '../firebase.js';
 
-export const websiteOrigin = (import.meta.env.VITE_WEBSITE_ORIGIN || 'https://karamahcollective.com').replace(/\/$/, '');
+export const websiteOrigin = (import.meta.env.VITE_WEBSITE_ORIGIN || (import.meta.env.DEV ? 'http://127.0.0.1:8789' : 'https://karamahcollective.com')).replace(/\/$/, '');
 
 export async function websiteRequest(action, body) {
   if (!auth.currentUser) throw new Error('Sign in to manage the website.');

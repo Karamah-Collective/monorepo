@@ -392,12 +392,12 @@ Applied to all routes via Cloudflare Pages:
 
 | Header | Value | Purpose |
 |---|---|---|
-| `X-Frame-Options` | `DENY` | Prevents clickjacking via iframe embedding |
+| `X-Frame-Options` | `DENY` | Prevents clickjacking via iframe embedding; the authenticated Admin preview route removes it only for an approved Admin origin |
 | `X-Content-Type-Options` | `nosniff` | Prevents MIME-type sniffing |
 | `X-XSS-Protection` | `1; mode=block` | Legacy XSS protection for older browsers |
 | `Referrer-Policy` | `strict-origin-when-cross-origin` | Controls referrer information leakage |
 | `Permissions-Policy` | `camera=(), microphone=(), geolocation=(), interest-cohort=()` | Disables device APIs and FLoC |
-| `Content-Security-Policy` | `frame-ancestors 'none'` | CSP-level frame embedding prevention |
+| `Content-Security-Policy` | `frame-ancestors 'none'` | CSP-level frame embedding prevention; the Admin preview route narrows this to the approved Admin origin |
 
 These are duplicated as `<meta>` tags in `index.html` for environments where Cloudflare headers might not apply.
 

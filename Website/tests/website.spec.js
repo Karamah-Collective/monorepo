@@ -89,3 +89,10 @@ test('missing website configuration retains the authored headline', async ({ pag
   await expect(page.locator('#home h1')).not.toBeEmpty();
   await expect(page.locator('#about')).not.toHaveAttribute('hidden');
 });
+
+test('admin preview mode applies an unpublished draft from its parent', async ({ page }) => {
+  await setup(page);
+  await page.goto('/?preview=admin&previewOrigin=http%3A%2F%2F127.0.0.1%3A4175');
+  await page.evaluate(() => window.postMessage({ type: 'kc-website-preview-content', content: { heroTitle: 'Live draft headline' } }, 'http://127.0.0.1:4175'));
+  await expect(page.locator('#home h1')).toHaveText('Live draft headline');
+});

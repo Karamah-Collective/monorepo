@@ -26,6 +26,9 @@ test('published metadata is escaped in real Worker HTML and falls back during D1
     assert.match(result, /content="Together &quot;<script>alert\(1\)<\/script>"/);
     assert.match(result, /content="Neighbors &quot; & friends"/);
     assert.equal(response.headers.get('X-Frame-Options'), 'DENY');
+    const previewResponse = await runtime.dispatchFetch('https://website.test/?preview=admin&previewOrigin=http%3A%2F%2F127.0.0.1%3A5173');
+    assert.equal(previewResponse.headers.get('X-Frame-Options'), null);
+    assert.match(previewResponse.headers.get('Content-Security-Policy'), /frame-ancestors http:\/\/127\.0\.0\.1:5173/);
     await database.exec('DROP TABLE website_content;');
     assert.match(await (await runtime.dispatchFetch('https://website.test/')).text(), /<title>Original title<\/title>/);
   } finally { await runtime.dispose(); }
