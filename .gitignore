@@ -5,6 +5,15 @@
 # Local reference checkout; never include it in this repository.
 /osmand/
 
+# Local design exports and one-off planning files. The banner images are
+# already committed under Maps_v3/assets.
+/Karamah_Dashboard_How_It_Works.pdf
+/Karamah_Task_Tracker_Team.xlsx
+/Manarah_21x9_All_8_Banners.zip
+/Manarah_Home_Five_Times_21x9_WebP.zip
+/Manarah_Parallax_Layers_Light_and_Dark_Ordered.zip
+/Maps/scripts/seed-dashboard-workspaces.mjs
+
 # Configuration files with actual keys
 Maps/src/config.local.js
 /.local-backups/
