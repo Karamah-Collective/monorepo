@@ -81,10 +81,10 @@ try {
     // up; this file is gitignored and is never used in production.
     try { await copyFile(mapsVars, gmailEventsVars); } catch {}
     try { await copyFile(mapsVars, adminIntegrationsVars); } catch {}
+    // Prepare every local D1 schema before Workers can receive startup probes.
+    console.log('Preparing the existing local Maps database…'); await setupLocalDatabase();
     if(!await busy(8792)) { const child=launch(wrangler,['dev','workers/gmail-events/index.js','--config','workers/gmail-events/wrangler.toml','--name','manarah-gmail-events','--port','8792','--ip','127.0.0.1','--persist-to',localState],gmailEventsCwd); await waitUntilReady(8792,child,'Gmail events'); }
     if(!await busy(8793)) { const child=launch(wrangler,['dev','workers/admin-integrations/index.js','--config','workers/admin-integrations/wrangler.toml','--port','8793','--ip','127.0.0.1','--persist-to',localState],gmailEventsCwd); await waitUntilReady(8793,child,'Admin integrations'); }
-    // Keep an already-running local Maps worker from hiding pending Projects migrations.
-    console.log('Preparing the existing local Maps database…'); await setupLocalDatabase();
     startBackgroundLocalPreviewSync('maps');
     if(!await busy(8788)) { const pagesArgs=['pages','dev','.', '--port','8788','--ip','127.0.0.1','--persist-to',localState,'--do','INBOX_REALTIME=InboxRealtime@manarah-gmail-events','--do','PROJECT_REALTIME=ProjectRealtime@manarah-gmail-events'];const child=launch(wrangler,pagesArgs,path.join(root,'Maps'));await waitUntilReady(8788,child,'Maps'); }
     await waitForProjectsRealtime(8788);
