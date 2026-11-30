@@ -73,7 +73,6 @@ const SHELL_ASSETS = [
   '/src/reviews.js',
   '/src/events.js',
   '/src/install.js',
-  '/src/capacitor-bridge.js',
   '/src/auth.js',
   '/src/account-sync.js',
   '/src/account-profile.js',

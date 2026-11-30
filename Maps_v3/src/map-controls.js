@@ -1,6 +1,5 @@
 import { focusMapPoint, map } from "./map-init.js";
 import { HELSINKI } from "./config.js";
-import { isNative } from "./capacitor-bridge.js";
 import {
   esc,
   getVisitorGeo,
@@ -383,17 +382,6 @@ export async function centerVisitorCityIfAvailable({ instant = false, canApply =
 /** Use an existing location grant once at startup without opening a prompt. */
 export async function primeGrantedLocation() {
   if (getCurrentLocationState().active) return true;
-  if (isNative() && window.Capacitor?.Plugins?.Geolocation?.checkPermissions) {
-    try {
-      const status = await window.Capacitor.Plugins.Geolocation.checkPermissions();
-      _geoPermState = status?.location || null;
-      if (status?.location !== "granted") return false;
-      const position = await requestLocation();
-      const { latitude: lat, longitude: lng, accuracy } = position.coords;
-      setCurrentLocationState({ lat, lng, accuracy, active: true, speed: position.coords.speed, heading: position.coords.heading, timestamp: position.timestamp });
-      return true;
-    } catch { return false; }
-  }
   if (!hasGeolocation() || !navigator.permissions?.query) return false;
   try {
     const permission = await navigator.permissions.query({ name: "geolocation" });
@@ -425,14 +413,6 @@ export async function primeLocationAtStartup() {
 
   if (!hasGeolocation()) {
     _showLocationStartupNotice();
-    return false;
-  }
-
-  if (isNative() && window.Capacitor?.Plugins?.Geolocation?.checkPermissions) {
-    try {
-      const status = await window.Capacitor.Plugins.Geolocation.checkPermissions();
-      if (status?.location !== "prompt") _showLocationStartupNotice();
-    } catch { /* the normal location control remains available */ }
     return false;
   }
 
@@ -485,10 +465,7 @@ export function showCurrentLocation({ onFirstFix, zoomOnFirstFix = true, silent 
   if (_geoPermState === "denied") {
     locBtn.classList.remove("tracking");
     setLocateIcon(false);
-    // The permission pre-check bails before requestLocation()'s native branch
-    // runs, so this pre-check must pick its own device-aware copy: in the
-    // WebView the knob lives in OS phone settings, not browser settings.
-    showToast("Location is off", "loc", isNative() ? "Enable location in phone settings" : "Enable it in browser settings");
+    showToast("Location is off", "loc", "Enable it in browser settings");
     return;
   }
 

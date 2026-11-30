@@ -1,4 +1,3 @@
-import { isNative } from "./capacitor-bridge.js";
 import { focusMapPoint, map, scheduleMapViewportSync } from "./map-init.js";
 import { appSettingsReady, getAppSettings, getExpandedSearchTerms } from "./app-settings.js";
 import { PLACE_CONFIG, iconContent, makePlaceMarkerHTML, getThemeRailShopPurple, typeIcon, GOOGLE_G_LOGO_SVG } from "./icons.js";
@@ -1853,7 +1852,6 @@ export async function loadPlacesData() {
       renderPlacesList();
       updatePlacesBadge();
       checkShareUrl();
-      if (_pendingNativeDeepLink) { _pendingNativeDeepLink = false; checkShareUrl(); }
       renderEventsPill();
       renderPromosPill();
       publishPhoneData();
@@ -1905,7 +1903,6 @@ export async function loadPlacesData() {
     renderPlacesList();
     updatePlacesBadge();
     checkShareUrl();
-    if (_pendingNativeDeepLink) { _pendingNativeDeepLink = false; checkShareUrl(); }
     renderPromosPill();
     renderEventsPill();
     publishPhoneData();
@@ -3125,40 +3122,6 @@ export function checkShareUrl() {
     // Clear hash so the popup isn't re-opened on refresh
     history.replaceState(history.state, "", location.pathname + location.search);
   }
-}
-
-// ─── Native deep-link handling (Capacitor) ─────────────────────────────────
-// When the shell opens the app via a custom URL scheme (manarah://…) or a
-// universal link, feed the URL's query through the SAME parser as a cold start
-// (?r=/?p=/?place=…). history.replaceState swaps location.search without any
-// navigation, so checkShareUrl() below reads the deep-link params exactly as it
-// would on the web. Inert in the browser (isNative() false → no listener).
-let _pendingNativeDeepLink = false;
-function _routeNativeDeepLink(url) {
-  if (!url || typeof url !== "string") return;
-  const qIdx = url.indexOf("?");
-  if (qIdx < 0) return; // nothing to route
-  const query = url.slice(qIdx); // e.g. "?r=<token>"
-  // Only touch history when there are params the web app already understands.
-  if (!/[?&](r|p|place|event|route|lat|lng|eid)=/.test(query)) return;
-  history.replaceState(history.state, "", location.pathname + query);
-  if (isPhone()) navigatePhonePage("map", { replace: true });
-  // Cold start: the URL may arrive before places data is ready. The web calls
-  // checkShareUrl() after loadPlacesData() resolves, so defer to that same
-  // point instead of running the parser against an empty dataset.
-  if (placesLoaded) checkShareUrl();
-  else _pendingNativeDeepLink = true;
-}
-if (isNative() && window.Capacitor?.Plugins?.App?.addListener) {
-  // App opened/resumed while running.
-  window.Capacitor.Plugins.App.addListener("appUrlOpen", (data) => {
-    _routeNativeDeepLink(data?.url);
-  });
-  // Cold launch with a custom scheme / universal link — the listener above
-  // does not fire for the URL that started the process, so read it explicitly.
-  window.Capacitor.Plugins.App.getLaunchUrl?.().then((launch) => {
-    if (launch?.url) _routeNativeDeepLink(launch.url);
-  }).catch(() => {});
 }
 
 export function updatePlacesBadge() {

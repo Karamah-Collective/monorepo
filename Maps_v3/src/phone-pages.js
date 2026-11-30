@@ -1609,9 +1609,6 @@ export function initPhonePages({ initialPage } = {}) {
     const label = mapTab.querySelector(".tab-label");
     if (label) label.textContent = isPhone() ? "Maps" : "Routes";
   }
-  if (window.Capacitor?.Plugins?.App?.addListener) {
-    window.Capacitor.Plugins.App.addListener("backButton", _handlePhoneBack).catch?.(() => {});
-  }
   if (!isPhone()) return;
   _observePhoneTopbars();
   const page = initialPage || (_hasIncomingSharedState() ? "map" : "home");
