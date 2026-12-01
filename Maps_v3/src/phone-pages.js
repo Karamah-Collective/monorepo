@@ -1,5 +1,5 @@
 import { EVT } from "./events.js";
-import { PLACE_CONFIG, typeIcon } from "./icons.js";
+import { PLACE_CONFIG, typeIcon, GOOGLE_G_LOGO_SVG } from "./icons.js";
 import { nextOccurrence } from "./event-recurrence.js";
 import { HSL_STYLE } from "./map-style.js";
 import { getCurrentLocationState, haversineDistance, isReduceMotionActive, reverseGeocodeCity } from "./utils.js";
@@ -901,7 +901,15 @@ function _applyHomePlacePreview(card, id, imageUrl) {
     image.remove();
   }, { once: true });
   card.classList.add("phone-home-place--has-preview");
-  (card.querySelector(".phone-home-place-visual") || card).append(image);
+  const visual = card.querySelector(".phone-home-place-visual") || card;
+  visual.append(image);
+  if (_homePreviewIsGoogle(imageUrl) && !visual.querySelector(".phone-home-place-google")) {
+    const mark = document.createElement("span");
+    mark.className = "phone-home-place-google pp-media-provider";
+    mark.setAttribute("aria-hidden", "true");
+    mark.innerHTML = GOOGLE_G_LOGO_SVG;
+    visual.append(mark);
+  }
   image.src = imageUrl;
 }
 
@@ -1069,6 +1077,16 @@ function _safeHomePlacePreviewUrl(value) {
       : "";
   } catch {
     return "";
+  }
+}
+
+function _homePreviewIsGoogle(value) {
+  try {
+    const url = new URL(value, window.location.origin);
+    return url.origin === window.location.origin && url.pathname === "/api/place-preview"
+      || ["dimg-pa.googleapis.com", "lh3.googleusercontent.com"].includes(url.hostname.toLowerCase());
+  } catch {
+    return false;
   }
 }
 
@@ -1309,12 +1327,9 @@ function _renderHome() {
   }
 }
 
-function _finishHomeIntro(event) {
-  if (!event.target.matches('.phone-home-section[aria-labelledby="phone-week-title"]') || event.animationName !== "phone-home-week-enter") return;
-  const home = event.currentTarget;
-  home.classList.remove("phone-home-entering");
-  home.removeEventListener("animationend", _finishHomeIntro);
-  home.removeEventListener("animationcancel", _finishHomeIntro);
+function _finishHomeIntro() {
+  const home = document.getElementById("phone-home-page");
+  home?.classList.remove("phone-home-entering");
 }
 
 function _finishPhonePageEntry(event) {
@@ -1357,16 +1372,11 @@ function _render(page, previousPage) {
   document.body.classList.add("phone-app-pages");
   document.querySelectorAll(".phone-page-surface").forEach((element) => element.classList.remove("phone-page-active"));
   const home = document.getElementById("phone-home-page");
-  if (page !== "home") {
-    home?.classList.remove("phone-home-entering");
-    home?.removeEventListener("animationend", _finishHomeIntro);
-    home?.removeEventListener("animationcancel", _finishHomeIntro);
-  }
+  if (page !== "home") home?.classList.remove("phone-home-entering");
   const playHomeIntro = page === "home" && !_homeIntroPlayed && !isReduceMotionActive();
   if (playHomeIntro) {
     home?.classList.add("phone-home-entering");
-    home?.addEventListener("animationend", _finishHomeIntro);
-    home?.addEventListener("animationcancel", _finishHomeIntro);
+    window.setTimeout(_finishHomeIntro, 1200);
   }
   if (page === "home") _homeIntroPlayed = true;
   home?.classList.toggle("phone-page-active", page === "home");

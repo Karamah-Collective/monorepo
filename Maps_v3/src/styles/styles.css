@@ -3020,16 +3020,17 @@ body.dark-mode .sp-tip {
   flex: 0 0 auto;
   width: auto;
   min-width: 0;
-  min-height: 30px;
-  padding: 0 var(--sp-3);
+  min-height: 34px;
+  padding: 0 var(--sp-4);
   border: 1.5px solid var(--border);
   border-radius: var(--r-pill);
-  background: var(--surface-2);
+  background: var(--surface);
   color: var(--text-2);
   font-size: var(--txt-sm);
   font-weight: var(--fw-medium);
   text-decoration: none;
   line-height: 1;
+  box-shadow: none;
   -webkit-tap-highlight-color: transparent;
   transition: border-color var(--t-fast), background-color var(--t-fast), color var(--t-fast), box-shadow var(--t-med), transform var(--t-fast);
 }
@@ -3088,7 +3089,11 @@ body.dark-mode .sp-tip {
 }
 @media (hover: hover) {
   #place-sheet-body .pp-contact-link:hover,
-  #event-detail-body .pp-contact-link:hover {
+  #event-detail-body .pp-contact-link:hover,
+  #place-sheet-body .pp-timeline-btn.pp-timeline-pill:hover,
+  #event-detail-body .pp-timeline-btn.pp-timeline-pill:hover,
+  #place-sheet-body .pp-section-action:hover,
+  #event-detail-body .pp-section-action:hover {
     background: var(--surface);
     border-color: var(--surface-3);
     color: var(--text);
@@ -4763,6 +4768,7 @@ body.dark-mode .pf-timeline-map .maplibregl-canvas {
 .pf-timeline-preview:active { background: var(--surface-2); }
 .pf-timeline-preview-copy { display: flex; align-items: center; flex: 1 1 auto; gap: var(--sp-1); min-width: 0; overflow: hidden; }
 .pf-timeline-preview-copy strong { font-size: var(--txt-sm); }
+.pf-timeline-preview-copy strong.skel-bone:empty::before { content: "\00a0"; }
 .pf-timeline-preview-copy > span:last-child { font-size: 11px; }
 .pf-summary-chips {
   display: flex;
@@ -5828,12 +5834,15 @@ html.reduce-motion .skel-bone { animation: none; }
   flex-shrink: 0;
 }
 
+#profile-timeline-preview-title.skel-bone,
 #profile-timeline-preview-summary.skel-bone {
   display: block;
-  width: 148px;
+  flex: 0 0 auto;
   height: 12px;
-  margin-top: 6px;
+  border-radius: var(--r-xs);
 }
+#profile-timeline-preview-title.skel-bone { width: 96px; }
+#profile-timeline-preview-summary.skel-bone { width: 148px; }
 
 .wish-card--skeleton {
   align-items: center;
@@ -6142,7 +6151,11 @@ body.marker-style-bold .custom-mk {
 .detail-banner {
   display: block;
   flex: 0 0 auto;
+  width: calc(100% + (var(--sp-8) * 2));
   aspect-ratio: 21 / 9;
+  height: auto;
+  min-height: 0;
+  max-height: none;
   margin: calc(-1 * var(--sp-7)) calc(-1 * var(--sp-8)) 0;
   position: relative;
   z-index: 0;
@@ -6179,9 +6192,10 @@ body.marker-style-bold .custom-mk {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  object-position: center;
 }
 .detail-banner-image--placeholder {
-  object-fit: fill;
+  object-fit: cover;
 }
 .detail-banner--loading {
   background:
@@ -6211,6 +6225,11 @@ html.reduce-motion .detail-banner--loading {
 .detail-banner-image--photo {
   position: absolute;
   inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  object-fit: cover;
+  object-position: center;
   opacity: 0;
   transform: scale(1.015);
   transition: opacity 280ms var(--ease-expo), transform 280ms var(--ease-expo);
@@ -6354,10 +6373,6 @@ body.dark-mode .detail-banner-placeholder--dark {
   scrollbar-width: none;
 }
 .pp-media-rail::-webkit-scrollbar { display: none; }
-.pp-media-skeleton {
-  pointer-events: none;
-  background: transparent;
-}
 .pp-media-item {
   position: relative;
   width: var(--place-media-card-w);
@@ -6369,6 +6384,19 @@ body.dark-mode .detail-banner-placeholder--dark {
   background: var(--surface-2);
   scroll-snap-align: start;
 }
+.pp-media-item.pp-media-skeleton {
+  pointer-events: none;
+  background-image: linear-gradient(
+    105deg,
+    var(--surface-2) 30%,
+    color-mix(in srgb, var(--surface-3) 50%, var(--surface-2)) 50%,
+    var(--surface-2) 70%
+  );
+  background-color: var(--surface-2);
+  background-size: 200% 100%;
+  animation: shimmer 1.6s ease-in-out infinite;
+}
+html.reduce-motion .pp-media-item.pp-media-skeleton { animation: none; }
 .pp-media-link,
 .pp-media-link img {
   width: 100%;
@@ -7083,6 +7111,28 @@ body.dark-mode .detail-banner-placeholder--dark {
   height: 34px;
   padding: 0;
 }
+.pp-actions .pp-contact-btn,
+.pp-actions .pp-share-btn,
+.pp-actions .pp-edit-btn,
+.pp-actions .pp-add-event-btn,
+.pp-actions .pp-home-btn {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--text-2);
+  box-shadow: none;
+}
+@media (hover: hover) {
+  .pp-actions .pp-contact-btn:hover,
+  .pp-actions .pp-share-btn:hover,
+  .pp-actions .pp-edit-btn:hover,
+  .pp-actions .pp-add-event-btn:hover,
+  .pp-actions .pp-home-btn:hover {
+    background: var(--surface);
+    border-color: var(--surface-3);
+    color: var(--text);
+    box-shadow: var(--shadow-xs);
+  }
+}
 
 /* ── Place-detail sheet: pinned action row ──────────────────────────────────
    #place-sheet-actions is a flex sibling of #place-sheet-body (not nested
@@ -7376,6 +7426,7 @@ body.dark-mode .detail-banner-placeholder--dark {
 #profile-detail-body {
   flex: 1 1 auto;
   min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
 }
 #profile-detail-card.dragging {
@@ -7574,13 +7625,25 @@ body.dark-mode .detail-banner-placeholder--dark {
 #profile-detail-body .pf-review-results .rv-review-card:last-child { padding-bottom: 0; }
 #profile-detail-body .pf-review-results .acc-review-place-name {
   align-self: stretch;
-  width: 100%;
+  width: auto;
+  max-width: 100%;
   margin: 0;
   padding: 0;
   border-radius: 0;
   font-size: var(--txt-md);
   font-weight: var(--fw-bold);
   line-height: var(--lh-tight);
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+#profile-detail-body .pf-review-results .rv-review-body,
+#profile-detail-body .pf-review-results .rv-review-text,
+#profile-detail-body .pf-submission-results .pf-submission-item,
+#profile-detail-body .pf-submission-results .pf-submission-copy,
+#profile-detail-body .pf-submission-results .pf-submission-name {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: break-word;
 }
 #profile-detail-body .pf-review-results .rv-review-text {
   color: var(--text-2);
@@ -7603,18 +7666,25 @@ body.dark-mode .detail-banner-placeholder--dark {
 #profile-detail-body .pf-submission-results .pf-submission-item { padding: var(--sp-4) 0; }
 #profile-detail-body .pf-submission-results .pf-submission-item:first-child { padding-top: var(--sp-2); }
 #profile-detail-body .pf-submission-results .pf-submission-item:last-child { padding-bottom: 0; }
-#profile-detail-body .pf-submission-results .pf-submission-row { align-items: flex-start; }
+#profile-detail-body .pf-submission-results .pf-submission-row {
+  align-items: flex-start;
+  min-width: 0;
+}
 #profile-detail-body .pf-submission-results .pf-submission-copy {
   display: grid;
   gap: var(--sp-1);
   min-width: 0;
-  flex: 1;
+  flex: 1 1 auto;
 }
 #profile-detail-body .pf-submission-results .pf-submission-name {
+  display: block;
+  width: auto;
+  max-width: 100%;
   font-size: var(--txt-md);
   font-weight: var(--fw-bold);
   white-space: normal;
   overflow: visible;
+  overflow-wrap: break-word;
   text-overflow: clip;
   line-height: var(--lh-tight);
 }
@@ -7624,7 +7694,7 @@ body.dark-mode .detail-banner-placeholder--dark {
   font-size: var(--txt-sm);
   line-height: var(--lh-relaxed);
   white-space: pre-line;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 #profile-detail-body .pf-submission-results .pf-submission-community-edit {
   display: grid;
@@ -7644,7 +7714,14 @@ body.dark-mode .detail-banner-placeholder--dark {
 }
 #profile-detail-body .pf-submission-results .pf-submission-meta {
   align-items: flex-start;
+  max-width: 46%;
   padding-top: 2px;
+  white-space: normal;
+}
+#profile-detail-body .pf-submission-results .pf-detail-item-date {
+  white-space: normal;
+  overflow-wrap: break-word;
+  text-align: end;
 }
 
 #suggest-overlay {
@@ -10155,23 +10232,47 @@ body.nav-mode #route-snackbar { display: none !important; }
 
   #events-card {
     position: absolute;
-    top: 50%;
+    top: 0;
+    bottom: 0;
     right: 92px;
-    width: min(420px, calc(100vw - 132px));
-    max-width: none;
+    width: 420px;
+    max-width: calc(100vw - 132px);
+    height: fit-content;
     max-height: calc(100vh - 48px);
-    transform: translateY(-50%);
+    margin: auto 0;
+    transform: none;
     transform-origin: right center;
     box-shadow: var(--shadow-float);
     transition:
       transform 0.32s var(--ease-expo),
       opacity 0.2s var(--ease-expo),
-      height var(--t-spring);
+      height 0.28s var(--ease-expo);
   }
 
   #events-overlay.hide #events-card {
     opacity: 0;
-    transform: translateY(-50%) translateX(24px) scale(0.97);
+    transform: translateX(24px) scale(0.97);
+  }
+  /* Same ceiling as Places. Below that, the card follows its content
+     instead of leaving a short inner scroller. */
+  #events-list {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  #events-card .ev-filter-bar {
+    position: relative;
+    top: auto;
+  }
+  /* The collapse grid keeps a 1fr row. An open group must use its content
+     height so a short list does not leave a scroller inside the card. */
+  #events-card .ev-city-group-body:not(.shut),
+  #events-card .ev-city-group-body:not(.shut) .pl-city-group-inner,
+  #events-card .ev-city-group-list {
+    display: block;
+    height: auto;
+    overflow: visible;
   }
 }
 #events-card .suggest-head h3 {
@@ -10304,8 +10405,8 @@ body.nav-mode #route-snackbar { display: none !important; }
   gap: var(--sp-2);
   padding: var(--sp-4) var(--sp-7) var(--sp-3);
   border-bottom: 1px solid var(--border-light);
-  position: sticky;
-  top: 0;
+  position: relative;
+  flex: 0 0 auto;
   background: var(--surface);
   z-index: 1;
 }
@@ -16163,8 +16264,8 @@ body.dark-mode .eid-popup-wrap .maplibregl-popup-content::after {
     html:not(.reduce-motion) .phone-home-entering #phone-prayer-state { clip-path: inset(0 100% 0 0 round var(--r-xl)); translate: -10px 0; }
     html:not(.reduce-motion) .phone-home-entering .phone-action-grid button:nth-child(odd) { translate: -18px 0; }
     html:not(.reduce-motion) .phone-home-entering .phone-action-grid button:nth-child(even) { translate: 18px 0; }
-    html:not(.reduce-motion) .phone-home-entering #phone-suggested-places .phone-home-place:nth-child(odd) { translate: -22px 0; }
-    html:not(.reduce-motion) .phone-home-entering #phone-suggested-places .phone-home-place:nth-child(even) { translate: 22px 0; }
+    html:not(.reduce-motion) .phone-home-entering #phone-suggested-places .phone-home-place:nth-child(odd),
+    html:not(.reduce-motion) .phone-home-entering #phone-suggested-places .phone-home-place:nth-child(even) { translate: 0 0; }
     html:not(.reduce-motion) .phone-home-entering #phone-week-events .phone-home-event { clip-path: inset(0 0 100% 0 round var(--r-lg)); translate: 0 8px; }
     html:not(.reduce-motion) .phone-home-entering #phone-home-title:not([hidden]) { position: relative; width: max-content; max-width: 100%; white-space: nowrap; clip-path: inset(0 100% 0 0); }
     html:not(.reduce-motion) .phone-home-entering #phone-home-title:not([hidden])::after { content: ""; position: absolute; top: .08em; bottom: .08em; left: 0; width: 2px; background: currentColor; }
@@ -16180,7 +16281,7 @@ body.dark-mode .eid-popup-wrap .maplibregl-popup-content::after {
     body.welcome-dismissed .phone-home-entering .phone-home-section[aria-labelledby="phone-explore-title"] .phone-section-heading { animation: phone-home-heading-left-enter 300ms var(--ease-expo) both; }
     body.welcome-dismissed .phone-home-entering .phone-home-section[aria-labelledby="phone-suggested-title"] .phone-section-heading { animation: phone-home-heading-left-enter 300ms var(--ease-expo) both; }
     body.welcome-dismissed .phone-home-entering .phone-home-section[aria-labelledby="phone-week-title"] .phone-section-heading { animation: phone-home-heading-rise-enter 300ms var(--ease-expo) both; }
-    body.welcome-dismissed .phone-home-entering #phone-suggested-places .phone-home-place:nth-child(odd) { animation: phone-home-small-left-enter 180ms var(--ease-expo) both; }
+    body.welcome-dismissed .phone-home-entering #phone-suggested-places .phone-home-place:nth-child(odd) { animation: phone-home-small-left-enter 180ms var(--ease-expo) forwards; }
     body.welcome-dismissed .phone-home-entering #phone-suggested-places .phone-home-place:nth-child(even) { animation: phone-home-small-right-enter 180ms var(--ease-expo) both; }
     body.welcome-dismissed .phone-home-entering #phone-suggested-places .phone-home-place:nth-child(2) { animation-delay: 90ms; }
     body.welcome-dismissed .phone-home-entering #phone-suggested-places .phone-home-place:nth-child(3) { animation-delay: 180ms; }
@@ -16866,6 +16967,27 @@ body.dark-mode .eid-popup-wrap .maplibregl-popup-content::after {
   min-width: 0;
   box-sizing: border-box;
 }
+/* The search icon is a sibling of the pill, so the shared absolute rule
+   anchors it to the row and it spills out. Keep it inside the pill. */
+#ev-search-wrap { position: relative; }
+#ev-search-icn-btn {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block: 0;
+  width: 34px;
+}
+#ev-filtered-list {
+  min-width: 0;
+  padding: var(--sp-1) var(--sp-7) var(--sp-5);
+  box-sizing: border-box;
+}
+#ev-filtered-list .ev-city-hdr {
+  min-width: 0;
+  box-sizing: border-box;
+}
+#ev-filtered-list .ev-city-name {
+  min-width: 0;
+}
 /* Event details follow the place sheet's quiet, stacked information rhythm. */
 .ev-detail-inner {
   display: flex;
@@ -17526,7 +17648,8 @@ html.reduce-motion #phone-home-page .phone-home-toolbar {
     align-items: center;
     justify-items: stretch;
     padding: 8px 14px 10px;
-    background: var(--surface-2);
+    background: var(--surface);
+    color: var(--text);
     text-align: left;
   }
 
@@ -17626,11 +17749,13 @@ html.reduce-motion #phone-home-page .phone-home-toolbar {
     width: calc(100% + 40px);
     margin-inline: -20px;
     padding: 0 20px 8px;
+    scroll-padding-inline: 20px;
     scroll-snap-type: x mandatory;
+    overscroll-behavior-x: contain;
     -webkit-overflow-scrolling: touch;
   }
 
-  #phone-home-page .phone-home-carousel .phone-home-place {
+  #phone-home-page .phone-home-carousel .phone-home-place.phone-home-place {
     position: relative;
     flex: 0 0 calc((100% - 10px) / 2);
     display: grid;
@@ -17718,8 +17843,8 @@ html.reduce-motion #phone-home-page .phone-home-toolbar {
     align-self: stretch;
     min-width: 0;
     padding: 8px 0 10px 10px;
-    background: var(--surface-2);
-    color: var(--text-1);
+    background: transparent;
+    color: var(--text);
   }
 
   #phone-home-page .phone-home-place-copy strong {
@@ -17743,8 +17868,24 @@ html.reduce-motion #phone-home-page .phone-home-toolbar {
     width: 32px;
     padding: 8px 10px 10px 0;
     justify-self: center;
-    background: var(--surface-2);
-    color: var(--text-1);
+    background: transparent;
+    color: var(--text);
+  }
+  #phone-home-page .phone-home-place-google {
+    top: 6px;
+    right: 8px;
+    bottom: auto;
+    z-index: 3;
+    width: 22px;
+    height: 22px;
+    pointer-events: none;
+  }
+  #phone-home-page .phone-home-place-visual:has(.phone-home-place-google) .phone-home-place-badge {
+    right: 36px;
+  }
+  #phone-home-page .phone-home-place-google .btn-google-icon {
+    width: 13px;
+    height: 13px;
   }
 
   #phone-home-page .phone-home-place-arrow svg { width: 18px; height: 18px; }

@@ -313,6 +313,13 @@ export async function initProfile() {
   // but a request still legitimately in flight can't be waited on from here
   // (see account-sync.js's own fire-and-forget design note).
   window.addEventListener(EVT.SAVED_SYNCED, () => _refreshStatsLive());
+  window.addEventListener(EVT.PROFILE_REVIEWS_UPDATED, (event) => {
+    const reviews = event.detail?.reviews;
+    if (!Array.isArray(reviews) || reviews !== _reviewsCache) return;
+    if (_profileDetailKind === "reviews" && profileDetailOverlayEl && !profileDetailOverlayEl.classList.contains("hide")) {
+      _renderReviewResults(_reviewsCache);
+    }
+  });
   window.addEventListener(EVT.TIMELINE_UPDATED, () => {
     const timelineOpen = timelineOverlayEl && !timelineOverlayEl.classList.contains("hide");
     if (!_account || !timelineEl || (profileSheetEl.classList.contains("shut") && !timelineOpen)) return;
@@ -579,41 +586,52 @@ export async function loadProfileContent() {
     return;
   }
 
-  const [reviewsResult, placesResult, editsResult, meta, timelineResult] = await Promise.all([
-    fetchMyReviews(),
-    fetchMySubmittedPlaces(),
-    fetchMySubmittedEdits(),
-    _fetchAccountMeta(),
-    fetchVisitTimeline(),
-  ]);
-  // The merged sheet may have been closed (or the account signed out) while
-  // these were in flight — bail rather than render into a stale/gone sheet
-  // or hand a signed-out account's data to a subsequent viewer.
-  if (!_account || _account.uid !== profileUid || timelineGeneration !== _timelineGeneration || profileSheetEl.classList.contains("shut")) return;
+  const stillThisProfile = () => _account?.uid === profileUid && timelineGeneration === _timelineGeneration;
+  const profileVisible = () => stillThisProfile() && !profileSheetEl.classList.contains("shut");
+  const paintTimeline = (timelineResult) => {
+    if (!stillThisProfile()) return;
+    _timelineCache = timelineResult.visits;
+    _timelineLoaded = true;
+    _timelineLoadFailed = !timelineResult.success;
+    const timelineOpen = timelineOverlayEl && !timelineOverlayEl.classList.contains("hide");
+    if (profileSheetEl.classList.contains("shut") && !timelineOpen) return;
+    if (timelineOpen) _renderTimelineResult(timelineResult);
+    else if (timelineResult.success) _renderTimelinePreview(summarizeTimeline(_timelineCache), _timelineCache.length ? "ready" : "empty");
+    else _renderTimelinePreview(null, "error");
+  };
 
-  _revokeReviewImageUrls(_reviewsCache);
-  _reviewsCache = reviewsResult.reviews;
-  _submittedPlacesCache = placesResult.submissions;
-  _submittedEditsCache = editsResult.submissions;
-  _accountMetaCache = meta;
-  _accountMetaLoaded = true;
-  _timelineCache = timelineResult.visits;
-  _timelineLoaded = true;
-  _timelineLoadFailed = !timelineResult.success;
-
-  _renderCard(); // re-render with "member since"/top badge now resolved
-  _renderStats();
-  _renderProfileSectionSummaries();
-  if (timelineOverlayEl && !timelineOverlayEl.classList.contains("hide")) _renderTimelineResult(timelineResult);
-  else if (timelineResult.success) _renderTimelinePreview(summarizeTimeline(_timelineCache), _timelineCache.length ? "ready" : "empty");
-  else _renderTimelinePreview(null, "error");
-
-  // Diff-then-toast-then-persist, in that order, exactly as places.js's own
-  // diffSubmissionStatuses()/updateSubmissionStatusCache() doc comments
-  // specify — never persist before the toasts have actually been shown, so
-  // a rendering failure above can't silently swallow a detected transition.
-  _handleSubmissionNotifications("new", _submittedPlacesCache);
-  _handleSubmissionNotifications("edit", _submittedEditsCache);
+  // Each section paints when its own request returns. Waiting for the slowest
+  // one kept the whole page on skeletons.
+  const timelineTask = fetchVisitTimeline().then(paintTimeline);
+  const reviewsTask = fetchMyReviews().then((reviewsResult) => {
+    if (!profileVisible()) return;
+    _revokeReviewImageUrls(_reviewsCache);
+    _reviewsCache = reviewsResult.reviews;
+    _renderProfileSectionSummary("reviews", _reviewsCache);
+    _renderStats();
+  });
+  const placesTask = fetchMySubmittedPlaces().then((placesResult) => {
+    if (!profileVisible()) return;
+    _submittedPlacesCache = placesResult.submissions;
+    _renderProfileSectionSummary("places", _submittedPlacesCache);
+    _renderStats();
+    _handleSubmissionNotifications("new", _submittedPlacesCache);
+  });
+  const editsTask = fetchMySubmittedEdits().then((editsResult) => {
+    if (!profileVisible()) return;
+    _submittedEditsCache = editsResult.submissions;
+    _renderProfileSectionSummary("edits", _submittedEditsCache);
+    _renderStats();
+    _handleSubmissionNotifications("edit", _submittedEditsCache);
+  });
+  const metaTask = _fetchAccountMeta().then((meta) => {
+    if (!profileVisible()) return;
+    _accountMetaCache = meta;
+    _accountMetaLoaded = true;
+    _renderCard();
+    _renderStats();
+  });
+  await Promise.all([timelineTask, reviewsTask, placesTask, editsTask, metaTask]);
 }
 
 /**
@@ -830,7 +848,11 @@ function _renderTimelinePreview(summary, state = "empty") {
   if (state === "loading") {
     timelinePreviewTitleEl?.classList.remove("pf-summary-chip", "pf-summary-chip--headline");
     timelinePreviewSummaryEl?.classList.remove("pf-summary-chips");
-    if (timelinePreviewTitleEl) timelinePreviewTitleEl.textContent = "Verified visits";
+    if (timelinePreviewTitleEl) {
+      timelinePreviewTitleEl.textContent = "";
+      timelinePreviewTitleEl.classList.add("skel-bone");
+      timelinePreviewTitleEl.setAttribute("aria-hidden", "true");
+    }
     if (timelinePreviewSummaryEl) {
       timelinePreviewSummaryEl.textContent = "";
       timelinePreviewSummaryEl.classList.add("skel-bone");
@@ -838,6 +860,8 @@ function _renderTimelinePreview(summary, state = "empty") {
     }
     return;
   }
+  timelinePreviewTitleEl?.classList.remove("skel-bone");
+  timelinePreviewTitleEl?.removeAttribute("aria-hidden");
   timelinePreviewSummaryEl?.classList.remove("skel-bone");
   timelinePreviewSummaryEl?.removeAttribute("aria-hidden");
   if (state === "error") {

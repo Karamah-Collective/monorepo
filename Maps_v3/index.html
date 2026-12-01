@@ -1419,7 +1419,7 @@
                 <div class="menu-section-label">Your timeline</div>
                 <div id="profile-timeline-preview" class="pf-timeline-preview" aria-live="polite">
                   <div class="pf-timeline-preview-copy">
-                    <strong id="profile-timeline-preview-title">Verified visits</strong>
+                    <strong id="profile-timeline-preview-title" class="skel-bone" aria-hidden="true"></strong>
                     <span id="profile-timeline-preview-summary" class="skel-bone" aria-hidden="true"></span>
                   </div>
                   <button id="profile-timeline-open" class="pf-timeline-open" type="button" aria-label="View visits" title="View visits">
@@ -2114,10 +2114,8 @@
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
             </button>
           </div>
-          <div id="events-list">
-            <!-- Filter bar -->
-            <div id="ev-filter-bar" class="ev-filter-bar">
-              <div class="ev-filter-row phone-edge-carousel">
+          <div id="ev-filter-bar" class="ev-filter-bar">
+            <div class="ev-filter-row phone-edge-carousel">
                 <button type="button" class="ev-filter-chip active" data-filter="all">All</button>
                 <button type="button" class="ev-filter-chip" data-filter="upcoming">Upcoming</button>
                 <button type="button" class="ev-filter-chip" data-filter="saved">Saved</button>
@@ -2126,7 +2124,7 @@
                 <button type="button" class="ev-filter-chip" data-filter="this-month">This month</button>
                 <button type="button" class="ev-filter-chip" data-filter="past">Past</button>
               </div>
-              <div id="ev-refine-row" class="ev-refine-row tf-row">
+            <div id="ev-refine-row" class="ev-refine-row tf-row">
                 <div id="ev-filter-wrap">
                   <button id="ev-filter-toggle" class="btn-chip" type="button" aria-haspopup="menu" aria-expanded="false">
                     <span class="btn-chip-icon">
@@ -2171,8 +2169,9 @@
                 <button id="ev-search-icn-btn" class="pl-search-icn" type="button" aria-label="Search events">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                 </button>
-              </div>
             </div>
+          </div>
+          <div id="events-list">
             <div id="ev-filtered-list" aria-busy="true">
               <div class="ev-overlay-card ev-overlay-card--skeleton" aria-hidden="true"><span class="skel-bone"></span><span class="skel-bone"></span><span class="skel-bone"></span></div>
               <div class="ev-overlay-card ev-overlay-card--skeleton" aria-hidden="true"><span class="skel-bone"></span><span class="skel-bone"></span><span class="skel-bone"></span></div>

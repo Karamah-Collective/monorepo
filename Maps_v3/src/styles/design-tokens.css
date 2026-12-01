@@ -1554,7 +1554,7 @@ html.reduce-motion *::after {
   -webkit-tap-highlight-color: transparent;
 }
 .pp-icon-action:hover,
-.pp-timeline-btn:hover { background: var(--surface-2); color: var(--accent); }
+.pp-timeline-btn:hover { background: var(--surface); color: var(--text); border-color: var(--surface-3); box-shadow: var(--shadow-xs); }
 .pp-icon-action:focus-visible,
 .pp-timeline-btn:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .pp-icon-action:disabled,
@@ -1568,15 +1568,15 @@ html.reduce-motion *::after {
   min-width: 0;
   height: 24px;
   padding-inline: var(--sp-2);
-  border-color: var(--border);
+  border: 1.5px solid var(--border);
   border-radius: var(--r-pill);
-  background: var(--surface-2);
+  background: var(--surface);
   color: var(--text-2);
   font-size: var(--txt-xs);
   font-weight: var(--fw-semibold);
   white-space: nowrap;
 }
-.pp-timeline-btn.pp-timeline-pill:hover { background: var(--surface); color: var(--accent); }
+.pp-timeline-btn.pp-timeline-pill:hover { background: var(--surface); color: var(--text); border-color: var(--surface-3); box-shadow: var(--shadow-xs); }
 .pp-timeline-btn.pp-timeline-pill[data-state="cooldown"] {
   border-color: color-mix(in srgb, var(--success) 38%, var(--border));
   background: var(--success-soft);

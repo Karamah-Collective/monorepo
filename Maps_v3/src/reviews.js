@@ -424,9 +424,17 @@ export async function fetchMyReviews() {
     });
     const result = await res.json();
     const reviews = Array.isArray(result.reviews) ? result.reviews : [];
-    await Promise.all(reviews.flatMap((review) => (review.images || []).map(async (image, index) => {
-      review.images[index] = await _loadOwnedReviewImage(image, identity);
-    })));
+    // Photos load after the list is usable. Waiting here held the whole profile.
+    for (const review of reviews) {
+      const images = review.images || [];
+      images.forEach((image, index) => {
+        _loadOwnedReviewImage(image, identity).then((loaded) => {
+          images[index] = loaded;
+          review.images = images;
+          window.dispatchEvent(new CustomEvent(EVT.PROFILE_REVIEWS_UPDATED, { detail: { reviews } }));
+        });
+      });
+    }
     return { reviews };
   } catch {
     return { reviews: [] };

@@ -125,6 +125,7 @@ export const EVT = {
    *  same avoid-circular-imports convention as ACCOUNT_SHEET_CLOSE above.
    *  detail: {} */
   PROFILE_CARD_RENDERED: "hf:profile-card-rendered",
+  PROFILE_REVIEWS_UPDATED: "hf:profile-reviews-updated",
   /** Fired after Profile's timeline section changes height or content. */
   PROFILE_TIMELINE_RENDERED: "hf:profile-timeline-rendered",
   /** Fired by phone map chrome when the user chooses the direct contribution
