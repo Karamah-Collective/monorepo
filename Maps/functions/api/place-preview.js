@@ -8,7 +8,7 @@
 import { allowedOrigin } from "../_shared.js";
 import { googleMapsLinkForPlace, resolveGooglePreviewImage } from "../_google-preview.js";
 
-const PLACE_ID_RE = /^[a-z0-9]{6}$/i;
+const PLACE_ID_RE = /^[a-z0-9]{5,6}$/i;
 
 function imageResponse(bytes, contentType, request) {
   return new Response(bytes, {

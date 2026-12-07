@@ -65,7 +65,7 @@ function photoUrlsFromHtml(html) {
  * @returns {Promise<Array<{key: string, contentType: string, bytes: number}>>}
  */
 export async function listStoredGallery(bucket, id) {
-  if (!bucket?.list || !/^[a-z0-9]{6}$/i.test(String(id || ""))) return [];
+  if (!bucket?.list || !/^[a-z0-9]{5,6}$/i.test(String(id || ""))) return [];
   try {
     const listed = await bucket.list({ prefix: galleryPrefix(id) });
     return (listed.objects || [])
@@ -89,7 +89,7 @@ export async function listStoredGallery(bucket, id) {
  */
 export async function storeGoogleGallery(bucket, id, mapsUrl) {
   const cleanUrl = googleMapsLink(mapsUrl);
-  if (!bucket?.put || !cleanUrl || !/^[a-z0-9]{6}$/i.test(String(id || ""))) return 0;
+  if (!bucket?.put || !cleanUrl || !/^[a-z0-9]{5,6}$/i.test(String(id || ""))) return 0;
   const existing = await listStoredGallery(bucket, id);
   if (existing.length) return existing.length;
   const preview = await fetchGooglePreview(cleanUrl);
@@ -134,7 +134,7 @@ export async function storeGoogleGallery(bucket, id, mapsUrl) {
  * @returns {Promise<{ok: boolean, bytes?: Uint8Array, contentType?: string}>}
  */
 export async function readStoredGalleryPhoto(bucket, id, name) {
-  if (!bucket?.get || !/^[a-z0-9]{6}$/i.test(String(id || "")) || !/^(?:[1-9]|10)\.(?:jpe?g|png|webp)$/i.test(String(name || ""))) {
+  if (!bucket?.get || !/^[a-z0-9]{5,6}$/i.test(String(id || "")) || !/^(?:[1-9]|10)\.(?:jpe?g|png|webp)$/i.test(String(name || ""))) {
     return { ok: false };
   }
   try {

@@ -10,7 +10,7 @@
  *    links so social platforms show a context-aware preview.
  */
 
-import { placeBannerPath } from "./api/places.js";
+import { getSharePlace, placeBannerPath } from "./api/places.js";
 import { extractCityFromAddress } from "./_gas-compat.js";
 
 // ── Protected paths (block direct / cross-origin access) ─────────────────────
@@ -23,10 +23,56 @@ function isProtectedPath(pathname) {
 }
 
 const PLACE_TYPES = {
-  mosque:      'Mosque',
+  mosque: 'Mosque',
   prayer_room: 'Prayer Room',
-  restaurant:  'Halal Restaurant',
-  shop:        'Halal Shop',
+  space: 'Prayer space',
+  restaurant: 'Halal restaurant',
+  shop: 'Halal shop',
+  service: 'Halal shop',
+  cemetery: 'Cemetery',
+};
+const PLACE_THUMBNAILS = {
+  restaurant: 'Food',
+  shop: 'Services',
+  service: 'Services',
+};
+const SHARE_TAG_LABELS = {
+  restaurant_type_restaurant: 'Restaurant',
+  restaurant_type_cafe: 'Cafe',
+  restaurant_type_bakery: 'Bakery',
+  restaurant_type_dessert: 'Dessert',
+  restaurant_type_food_truck: 'Food truck',
+  restaurant_type_catering: 'Catering',
+  restaurant_type_takeaway: 'Takeaway',
+  restaurant_type_buffet: 'Buffet',
+  service_type_grocery: 'Grocery',
+  service_type_butchery: 'Butchery',
+  service_type_bookshop: 'Bookshop',
+  service_type_salon: 'Salon',
+  service_type_clothing: 'Clothing',
+  service_type_islamic_goods: 'Islamic goods',
+  service_type_education: 'Education',
+  service_type_community_service: 'Community service',
+  service_type_charity: 'Charity',
+  space_type_mosque: 'Mosque',
+  space_type_prayer_place: 'Prayer place',
+  space_type_eid_prayer_place: 'Eid prayer place',
+  space_type_cemetery: 'Cemetery',
+  space_type_community_hall: 'Community hall',
+  space_type_event_space: 'Event space',
+  space_type_classroom: 'Classroom',
+  space_type_wudu_facility: 'Wudu facility',
+  space_type_sisters_space: 'Sisters space',
+  fully_halal: 'Fully halal',
+  partially_halal: 'Partially halal',
+  no_alcohol: 'No alcohol',
+  daily_prayers: 'Daily prayers',
+  jummah: 'Jummah',
+  taraweeh: 'Taraweeh',
+  female_prayer: 'Sisters section',
+  female_wudu: 'Sisters wudu',
+  quran_classes: 'Quran classes',
+  wheelchair_accessible: 'Wheelchair accessible',
 };
 
 // ── Compact share token decoders (mirrors utils.js encoding) ─────────────────
@@ -73,14 +119,39 @@ function _titleCase(value) {
 
 
 
-async function _placeShareImage(context, placeId) {
-  if (!context.env?.DB) return '';
-  try {
-    const path = await placeBannerPath(context.env.DB, context.env.MEDIA, placeId);
-    return path ? new URL(path, context.request.url).href : '';
-  } catch {
-    return '';
+function _shareTagLabel(id) {
+  if (SHARE_TAG_LABELS[id]) return SHARE_TAG_LABELS[id];
+  if (String(id).startsWith('cuisine_')) return _titleCase(id.slice('cuisine_'.length));
+  return '';
+}
+
+function _placeShareText(place) {
+  const tags = Object.entries(place.tags || {})
+    .filter(([, on]) => on === true)
+    .map(([id]) => _shareTagLabel(id))
+    .filter(Boolean);
+  const typeLabel = tags.find((label) => /mosque|restaurant|cafe|bakery|grocery|butchery|shop|prayer|cemetery|hall/i.test(label))
+    || PLACE_TYPES[place.type]
+    || _titleCase(place.type);
+  const facts = [typeLabel, place.city, place.address].filter(Boolean);
+  const detail = place.about || place.notes || tags.filter((label) => label !== typeLabel).slice(0, 4).join(', ');
+  const contact = place.phone ? `Call ${place.phone}` : '';
+  const sponsor = place.sponsorTier === 'spotlight' && !place.boycott ? 'Sponsored partner' : '';
+  return [facts.join(' · '), detail, contact, sponsor].filter(Boolean).join('. ').slice(0, 300);
+}
+
+function _placeThumbnail(type) {
+  return `/assets/placeholders/PNG/Manarah_${PLACE_THUMBNAILS[type] || 'Spaces'}_Light_21x9.png`;
+}
+
+async function _placeShareImage(context, place) {
+  if (context.env?.DB) {
+    try {
+      const path = await placeBannerPath(context.env.DB, context.env.MEDIA, place.id);
+      if (path) return new URL(path, context.request.url).href;
+    } catch { /* A missing photo still gets the type thumbnail. */ }
   }
+  return new URL(_placeThumbnail(place.type), context.request.url).href;
 }
 
 function _decodeCompactPin(token) {
@@ -183,16 +254,11 @@ export async function onRequest(context) {
     ogDescription = `${modeLabel} route shared via Manarah`;
   } else if (placeId) {
     try {
-      const res = await context.env.ASSETS.fetch(new URL('/data/places.json', url.origin));
-      const places = await res.json();
-      const place = places.find(p => p.id === placeId);
+      const place = await getSharePlace(context.env?.DB, placeId);
       if (place) {
-        const typeLabel = PLACE_TYPES[place.type] || _titleCase(place.type);
-        const city = place.city || extractCityFromAddress(place.address);
-        const sponsorSuffix = (place.sponsor?.tier === 'spotlight' && !place.boycott) ? ' · Sponsored partner' : '';
         ogTitle = place.name;
-        ogDescription = [typeLabel, city].filter(Boolean).join(' in ') + ` · On Manarah${sponsorSuffix}`;
-        ogImage = await _placeShareImage(context, placeId);
+        ogDescription = _placeShareText(place);
+        ogImage = await _placeShareImage(context, place);
       }
     } catch { /* fall through to default tags */ }
   } else if (pinToken) {

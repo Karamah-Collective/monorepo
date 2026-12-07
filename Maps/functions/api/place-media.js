@@ -11,7 +11,7 @@ import { getPlacePhotos } from "../_place-photos.js";
 const MAX_PHOTOS = 4;
 const PHOTO_MAX_WIDTH = 1200;
 const PHOTO_MAX_HEIGHT = 900;
-const PLACE_ID_RE = /^[a-z0-9]{6}$/i;
+const PLACE_ID_RE = /^[a-z0-9]{5,6}$/i;
 
 function _absoluteGoogleUrl(value) {
   if (!value) return "";

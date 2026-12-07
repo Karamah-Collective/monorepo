@@ -11,7 +11,7 @@ const MAX_PLACE_ID_LEN = 6;
 const MAX_PHOTO_TAG_LEN = 32;
 const MULTIPART_OVERHEAD_BYTES = 16_384;
 const IMAGE_ID_RE = /^[0-9a-f-]{36}$/i;
-const PLACE_ID_RE = /^[a-z0-9]{6}$/i;
+const PLACE_ID_RE = /^[a-z0-9]{5,6}$/i;
 const PHOTO_TAGS_BY_TYPE = Object.freeze({
   restaurant: new Set(["food", "menu", "interior", "exterior", "entrance", "location"]),
   service: new Set(["products", "interior", "exterior", "entrance", "location"]),

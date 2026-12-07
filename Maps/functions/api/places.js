@@ -105,8 +105,37 @@ export function _googlePreviewImage(value) {
   return isValidGooglePreviewUrl(value) ? String(value) : "";
 }
 
+export async function getSharePlace(db, id) {
+  if (!db || !/^[a-z0-9]{5,6}$/i.test(String(id || ""))) return null;
+  const row = await db.prepare(
+    "SELECT id, name, type, address, tags, notes, phone, google_info, boycott, sponsor_tier FROM places WHERE id = ? AND disabled IS NOT 1"
+  ).bind(id).first();
+  if (!row?.name) return null;
+  let about = "";
+  try {
+    about = JSON.parse(row.google_info || "{}").about || "";
+  } catch { /* A bad Google blob still leaves the rest of the place shareable. */ }
+  let tags = {};
+  try {
+    tags = JSON.parse(row.tags || "{}");
+  } catch { /* Tags are optional in the preview text. */ }
+  return {
+    id: String(row.id),
+    name: String(row.name).trim(),
+    type: String(row.type || "").trim().toLowerCase(),
+    address: normaliseAddress(row.address || ""),
+    city: extractCityFromAddress(row.address || ""),
+    tags,
+    notes: String(row.notes || "").trim(),
+    about: String(about || "").trim(),
+    phone: String(row.phone || "").trim(),
+    boycott: Boolean(row.boycott),
+    sponsorTier: String(row.sponsor_tier || "").trim().toLowerCase(),
+  };
+}
+
 export async function placeBannerPath(db, bucket, id) {
-  if (!/^[a-z0-9]{6}$/i.test(String(id || ""))) return "";
+  if (!/^[a-z0-9]{5,6}$/i.test(String(id || ""))) return "";
   const mapsUrl = await googleMapsLinkForPlace(db, id);
   if (mapsUrl) {
     const image = await resolveGooglePreviewImage(db, id, mapsUrl, bucket);
@@ -139,7 +168,7 @@ async function getPlacePreviewImages(links, db, bucket) {
   for (let i = 0; i < linksToFetch.length; i += 2) {
     previews.push(...await Promise.all(linksToFetch.slice(i, i + 2).map(async (link) => {
       const id = String(link?.id || "");
-      if (!/^[a-z0-9]{6}$/i.test(id)) return null;
+      if (!/^[a-z0-9]{5,6}$/i.test(id)) return null;
       return [id, await placeBannerPath(db, bucket, id)];
     })));
   }

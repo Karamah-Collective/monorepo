@@ -112,7 +112,7 @@ export async function fetchGooglePreviewBytes(imageUrl) {
  * @returns {Promise<string>} Accepted Maps URL, or an empty string.
  */
 export async function googleMapsLinkForPlace(db, id) {
-  if (!db?.prepare || !/^[a-z0-9]{6}$/i.test(String(id || ""))) return "";
+  if (!db?.prepare || !/^[a-z0-9]{5,6}$/i.test(String(id || ""))) return "";
   try {
     const place = await db.prepare("SELECT google_info FROM places WHERE id = ? AND disabled = 0").bind(id).first();
     const info = JSON.parse(place?.google_info || "{}");
@@ -149,7 +149,7 @@ function extensionForType(contentType) {
  * @returns {Promise<{ok: boolean, bytes?: Uint8Array, contentType?: string, storedAt?: string, mapsUrl?: string}|null>}
  */
 export async function readStoredPreview(bucket, id) {
-  if (!bucket?.get || !/^[a-z0-9]{6}$/i.test(String(id || ""))) return null;
+  if (!bucket?.get || !/^[a-z0-9]{5,6}$/i.test(String(id || ""))) return null;
   try {
     const object = await bucket.get(previewObjectKey(id));
     if (!object) return null;
@@ -179,7 +179,7 @@ export async function readStoredPreview(bucket, id) {
  */
 export async function writeStoredPreview(bucket, id, mapsUrl, image) {
   if (!bucket?.put || !image?.bytes || !IMAGE_TYPES.has(image.contentType)) return false;
-  if (!/^[a-z0-9]{6}$/i.test(String(id || ""))) return false;
+  if (!/^[a-z0-9]{5,6}$/i.test(String(id || ""))) return false;
   try {
     await bucket.put(previewObjectKey(id), image.bytes, {
       httpMetadata: { contentType: image.contentType },

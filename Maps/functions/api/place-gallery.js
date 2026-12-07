@@ -6,7 +6,7 @@ import { allowedOrigin, json } from "../_shared.js";
 import { googleMapsLinkForPlace } from "../_google-preview.js";
 import { listStoredGallery, readStoredGalleryPhoto, storeGoogleGallery } from "../_google-gallery.js";
 
-const PLACE_ID_RE = /^[a-z0-9]{6}$/i;
+const PLACE_ID_RE = /^[a-z0-9]{5,6}$/i;
 
 function empty(request, status = 404) {
   return new Response(null, {

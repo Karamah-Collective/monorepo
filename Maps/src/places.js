@@ -820,6 +820,18 @@ function _isTypeTagForPlace(tagId, type) {
   return Boolean(groupKey && (tagsData[groupKey] || []).some((tag) => tag.id === tagId));
 }
 
+export function placeShareText(place) {
+  const typeLabel = _placeSpecificTypeLabel(place);
+  const facts = [typeLabel, place.city, place.address].filter(Boolean);
+  const tags = getDisplayTags(place.type)
+    .filter((tag) => place.tags?.[tag.id] === true && tag.label !== typeLabel)
+    .map((tag) => tag.label)
+    .slice(0, 4);
+  const detail = place.about || place.notes || tags.join(", ");
+  const contact = place.phone ? `Call ${place.phone}` : "";
+  return [facts.join(" · "), detail, contact].filter(Boolean).join(". ").slice(0, 300);
+}
+
 function _placeSpecificTypeLabel(place) {
   const typeTag = _getTypeTag(place);
   if (typeTag?.label) return typeTag.label;
@@ -2827,7 +2839,7 @@ export function openPlaceSheet(place, { fromListScrollTop = null } = {}) {
     e.preventDefault();
     e.stopPropagation();
     track("place_shared", { place_id: place.id, category: String(place.type || "") });
-    shareUrl(buildShareUrl(place), place.name, `${place.name} – Manarah`);
+    shareUrl(buildShareUrl(place), place.name, placeShareText(place));
   }
   shareBtn.addEventListener("click", doShare);
 
