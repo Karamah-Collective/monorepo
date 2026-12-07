@@ -11,7 +11,7 @@ import { useToast } from "../components/Toast.jsx";
 import PageHeaderActions from "../components/PageHeaderActions.jsx";
 import { useMyProfile } from "../api/website.js";
 import karamahIconUrl from "../../../Website/assets/images/kc_logo_small_icon.ico";
-import manarahIconUrl from "../../../Maps/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png";
+import manarahIconUrl from "../../../Maps/data/icons/icon-192.png";
 
 const MAILBOXES = ["contact@karamahcollective.com", "manarah@karamahcollective.com"];
 const MANARAH_MAILBOX = "manarah@karamahcollective.com";

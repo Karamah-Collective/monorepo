@@ -29,6 +29,7 @@ const APP_SCOPES = {
       "Admin/",
       "Maps/src/app-settings-schema.js",
       "Maps/src/app-controls-schema.js",
+      "Maps/data/icons/icon-192.png",
       "Website/assets/",
       "Website/assets/js/content-schema.mjs",
       "tooling/build-version.mjs",
