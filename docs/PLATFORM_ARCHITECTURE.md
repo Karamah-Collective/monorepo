@@ -122,7 +122,7 @@ Use shared code when two runtimes must agree on a security, schema, or domain ru
 
 ## 7. Native Manarah shells
 
-`Maps/android/` and `Maps/ios/` are Capacitor shells around the Manarah PWA (`com.karamahcollective.manarah`). They live in `main` because they are source artefacts, but are excluded from generated Pages deployment branches. Native builds use their own platform toolchains and per-machine Firebase configuration; never commit downloaded `google-services.json` or generated platform build output.
+`Maps_archived/android/` and `Maps_archived/ios/` are the previous Capacitor shells around the Manarah PWA (`com.karamahcollective.manarah`). They live in `main` as archived source, and they are excluded from generated Pages deployment branches. The current Maps app is the web app in `Maps/`. Native builds use their own platform toolchains and per-machine Firebase configuration; never commit downloaded `google-services.json` or generated platform build output.
 
 ## 8. Architectural guardrails
 

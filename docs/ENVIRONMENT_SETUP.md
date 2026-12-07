@@ -24,7 +24,7 @@ until the JDK 17 gap (Step 1) is resolved.**
 | Android Studio | installed | `C:\Program Files\Android\Android Studio` (bundled JBR = JDK `17.0.11`) | ok |
 | Android CLI SDK (`sdkmanager`) | present | `%LOCALAPPDATA%\Android\Sdk\tools\bin\sdkmanager.bat` — **fails to run under current JAVA** (`javax/xml/bind/annotation/XmlSchema` NoClassDefFoundError) | gap |
 | Android emulator image | present | AVD `Medium_Phone_API_35` (`C:\Users\moont\.android\avd\Medium_Phone_API_35.avd`; SDK image `system-images\android-35\google_apis_playstore\x86_64`; `emulator.exe` in SDK) | ok |
-| Capacitor CLI | 8.5.2 | `npx cap --version` → `8.5.2`; `npx cap ls` → plugins for web not listable (normal); `Maps/android`, `Maps/ios` dirs present | ok |
+| Capacitor CLI | 8.5.2 | `npx cap --version` → `8.5.2`; archived shells live in `Maps_archived/android` and `Maps_archived/ios` | archived |
 | `Maps/dist` | expected absent | **present** (index.html, 404.html, manifest.json, scripts/, data/, `_headers`, `_routes.json`) | note |
 
 **Key findings:**
@@ -160,7 +160,7 @@ Notes:
   screenshots/artifacts** for review.
 - The workflow file itself is **lead-owned** and out of scope for this doc — this
   doc only records that local testing of iOS on Windows will never happen.
-- `Maps/ios` is committed to git (per the phase-0 preference) but is excluded
+- `Maps_archived/ios` is committed to git (per the phase-0 preference) but is excluded
   from the Cloudflare deploy branch by the `DEPLOY_FILES` allowlist in
   `tooling/deploy-agent.mjs` (see `CAPACITOR_PREFERENCE_LOG.md`).
 

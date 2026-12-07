@@ -31,7 +31,7 @@ This is the navigation index for the Karamah Collective monorepo. It is not a re
 | Shared Maps function helpers | `Maps/functions/_*.js` |
 | Database evolution | `Maps/migrations/` |
 | Local database setup | `Maps/scripts/local-db.mjs` |
-| PWA/native | `Maps/sw.js`, `manifest.json`, `capacitor.config.ts`, `Maps/android/`, `Maps/ios/` |
+| PWA/native | `Maps/sw.js`, `manifest.json`, archived shells in `Maps_archived/` |
 | Browser tests | `Maps/tests/` |
 
 ### Maps function map

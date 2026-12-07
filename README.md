@@ -124,7 +124,7 @@ Common local files:
 | `Maps/src/config.local.js` | Local map client configuration |
 | `Website/.dev.vars` | Local Cloudflare variables for Website functions |
 | `Website/.env.local` | Legacy/local Website development values |
-| `Maps/android/app/google-services.json` | Per-machine Firebase Android config, not committed |
+| `Maps_archived/android/app/google-services.json` | Per-machine Firebase Android config, not committed |
 
 Public Firebase web config can appear in frontend code, but private Firebase
 service credentials must not. Restrict production Firebase and Cloudflare keys
@@ -192,17 +192,18 @@ See [Links/README.md](Links/README.md) for local and remote migration commands.
 
 ## Native Shells
 
-[Maps/android](Maps/android/) and [Maps/ios](Maps/ios/) hold Capacitor native
-shells around the Manarah PWA with app id `com.karamahcollective.manarah`.
-They are committed to `main`, but they are excluded from the generated
-Cloudflare deployment branches by the deploy allowlist in
+The current Maps app is the web app. The previous Capacitor shells live in
+[Maps_archived/android](Maps_archived/android/) and
+[Maps_archived/ios](Maps_archived/ios/) with app id
+`com.karamahcollective.manarah`. They stay on `main` and are excluded from the
+generated Cloudflare deployment branches by the deploy allowlist in
 [tooling/deploy-agent.mjs](tooling/deploy-agent.mjs).
 
-Native build outputs such as `Maps/android/**/build`, `Maps/dist`, and
-`Maps/ios/App/App/public` are ignored. Download
-`Maps/android/app/google-services.json` from Firebase per machine; do not commit
-it. See [docs/CAPACITOR_PROGRESS.md](docs/CAPACITOR_PROGRESS.md) and
-[Maps/README.md](Maps/README.md) for native status.
+Native build outputs such as `Maps_archived/android/**/build` and
+`Maps_archived/ios/App/App/public` are ignored. Download
+`Maps_archived/android/app/google-services.json` from Firebase per machine; do
+not commit it. See [docs/CAPACITOR_PROGRESS.md](docs/CAPACITOR_PROGRESS.md)
+and [Maps_archived/README.md](Maps_archived/README.md) for native status.
 
 ## Deployment
 
