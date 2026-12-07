@@ -253,6 +253,43 @@ export function isReduceMotionActive() {
   return override === null ? _reduceMotionMQ.matches : override;
 }
 
+/**
+ * Keep a newly expanded place-sheet section inside the visible sheet.
+ * The target is reread each frame so the scroll follows the opening panel.
+ * @param {HTMLElement|null} element - Section that may extend past the sheet edge.
+ * @param {{edge?: "start"|"end", gap?: number}} [options={}] - Which edge to keep visible.
+ * @returns {void}
+ */
+export function scrollPlaceSheetTo(element, { edge = "end", gap = 16 } = {}) {
+  const body = document.getElementById("place-sheet-body");
+  if (!element || !body) return;
+  const align = () => {
+    const bodyRect = body.getBoundingClientRect();
+    const rect = element.getBoundingClientRect();
+    const overflow = edge === "start"
+      ? bodyRect.top + gap - rect.top
+      : rect.bottom - (bodyRect.bottom - gap);
+    if (overflow > 1) body.scrollTop += overflow;
+  };
+  if (isReduceMotionActive()) {
+    align();
+    return;
+  }
+  const start = body.scrollTop;
+  const duration = 250;
+  const started = performance.now();
+  const step = (now) => {
+    align();
+    const target = body.scrollTop;
+    const progress = Math.min(1, (now - started) / duration);
+    const eased = 1 - Math.pow(1 - progress, 3);
+    body.scrollTop = start + (target - start) * eased;
+    if (progress < 1) requestAnimationFrame(step);
+    else align();
+  };
+  requestAnimationFrame(step);
+}
+
 function _applyReduceMotionClass() {
   const active = isReduceMotionActive();
   document.documentElement.classList.toggle(REDUCE_MOTION_CLASS, active);

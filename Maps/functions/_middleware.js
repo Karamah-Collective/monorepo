@@ -10,6 +10,9 @@
  *    links so social platforms show a context-aware preview.
  */
 
+import { placeBannerPath } from "./api/places.js";
+import { extractCityFromAddress } from "./_gas-compat.js";
+
 // ── Protected paths (block direct / cross-origin access) ─────────────────────
 // Data JSON files  → curated datasets (most valuable to protect)
 // Source files     → app logic, config, styles
@@ -64,6 +67,22 @@ function _decodeCompactRoute(token) {
   } catch { return null; }
 }
 
+function _titleCase(value) {
+  return String(value || '').replace(/[_-]+/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+
+
+async function _placeShareImage(context, placeId) {
+  if (!context.env?.DB) return '';
+  try {
+    const path = await placeBannerPath(context.env.DB, context.env.MEDIA, placeId);
+    return path ? new URL(path, context.request.url).href : '';
+  } catch {
+    return '';
+  }
+}
+
 function _decodeCompactPin(token) {
   try {
     const b = _b64d(token);
@@ -112,6 +131,7 @@ export async function onRequest(context) {
 
   let ogTitle = null;
   let ogDescription = null;
+  let ogImage = '';
 
   if (isEid) {
     let name = null;
@@ -167,10 +187,12 @@ export async function onRequest(context) {
       const places = await res.json();
       const place = places.find(p => p.id === placeId);
       if (place) {
-        const typeLabel = PLACE_TYPES[place.type] || place.type;
-        ogTitle = `${place.name} — Manarah`;
-        const sponsorSuffix = (place.sponsor?.tier === 'spotlight' && !place.boycott) ? ' — Sponsored Partner' : '';
-        ogDescription = `${typeLabel} at ${place.address}${sponsorSuffix}`;
+        const typeLabel = PLACE_TYPES[place.type] || _titleCase(place.type);
+        const city = place.city || extractCityFromAddress(place.address);
+        const sponsorSuffix = (place.sponsor?.tier === 'spotlight' && !place.boycott) ? ' · Sponsored partner' : '';
+        ogTitle = place.name;
+        ogDescription = [typeLabel, city].filter(Boolean).join(' in ') + ` · On Manarah${sponsorSuffix}`;
+        ogImage = await _placeShareImage(context, placeId);
       }
     } catch { /* fall through to default tags */ }
   } else if (pinToken) {
@@ -226,6 +248,12 @@ export async function onRequest(context) {
     })
     .on('meta[name="twitter:description"]', {
       element(el) { el.setAttribute('content', ogDescription); }
+    })
+    .on('meta[property="og:image"], meta[property="og:image:secure_url"], meta[name="twitter:image"]', {
+      element(el) { if (ogImage) el.setAttribute('content', ogImage); }
+    })
+    .on('meta[property="og:image:type"], meta[property="og:image:width"], meta[property="og:image:height"]', {
+      element(el) { if (ogImage) el.remove(); }
     })
     .transform(response);
 }

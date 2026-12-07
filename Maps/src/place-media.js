@@ -135,15 +135,10 @@ async function _loadGoogleLinkPreview(place, mapsUrl) {
     if (!response.ok) return null;
     const { previews = {} } = await response.json();
     const src = _safeMediaUrl(previews[String(place.id)]);
-    const image = src ? new URL(src, window.location.origin) : null;
-    const host = image?.hostname.toLowerCase() || "";
-    const sameOriginPreview = image?.origin === window.location.origin && (
-      image.pathname === "/api/place-preview"
-      || (image.pathname === "/api/place-gallery" && image.searchParams.get("id") === String(place.id))
-    );
-    return sameOriginPreview || ["dimg-pa.googleapis.com", "lh3.googleusercontent.com"].includes(host)
-      ? { src, source: "google", sourceUrl: mapsUrl }
-      : null;
+    if (!src) return null;
+    const image = new URL(src, window.location.origin);
+    const isLinkPreview = image.origin === window.location.origin && image.pathname === "/api/place-preview";
+    return { src, source: isLinkPreview ? "google" : "community", sourceUrl: isLinkPreview ? mapsUrl : "" };
   } catch {
     return null;
   }
@@ -615,15 +610,14 @@ export function mountPlaceMedia(host, place, { onLayoutChange = () => {}, onAddP
   uploadBody.className = "pp-media-upload-inner";
   uploadHost.appendChild(uploadBody);
   addPhotos.addEventListener("click", () => {
-    addPhotos.classList.add("hide");
+    addPhotos.disabled = true;
     const closeUpload = () => {
       uploadHost.classList.add("is-closed");
-      addPhotos.classList.remove("hide");
-      onLayoutChange();
+      addPhotos.disabled = false;
     };
     const openUpload = () => {
-      addPhotos.classList.add("hide");
-      onLayoutChange();
+      uploadHost.classList.remove("is-closed");
+      onLayoutChange(uploadHost);
     };
     onAddPhotos(uploadHost, closeUpload, openUpload);
   });
@@ -680,6 +674,12 @@ export function mountPlaceMedia(host, place, { onLayoutChange = () => {}, onAddP
     const photos = [...community, ...google];
     rail.replaceChildren();
     rail.removeAttribute("aria-busy");
+    if (!photos.length) {
+      const empty = document.createElement("p");
+      empty.className = "pp-media-empty";
+      empty.textContent = "No photos yet";
+      rail.append(empty);
+    }
     photos.forEach((photo, index) => {
       rail.appendChild(_photoCard(photo, place.name, index, (photoIndex, returnFocus) => {
         openPhotoViewer(photos, place.name, photoIndex, returnFocus);

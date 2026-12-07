@@ -9,7 +9,7 @@
  *
  * Data stored in Cloudflare D1, proxied via /api/reviews.
  */
-import { esc, escA, showToast, animateElementHeight, crossFadeSwap, isReduceMotionActive, showWelcomeGreeting, emailPasswordErrorMessage, oauthSignInErrorToast, showLinkedProviderToast } from "./utils.js";
+import { esc, escA, showToast, animateElementHeight, crossFadeSwap, isReduceMotionActive, scrollPlaceSheetTo, showWelcomeGreeting, emailPasswordErrorMessage, oauthSignInErrorToast, showLinkedProviderToast } from "./utils.js";
 import { EVT } from "./events.js";
 import { EMAIL_SIGNIN_BTN_HTML, GOOGLE_SIGNIN_BTN_HTML, MICROSOFT_SIGNIN_BTN_HTML, FACEBOOK_SIGNIN_BTN_HTML, APPLE_SIGNIN_BTN_HTML, EMAIL_PASSWORD_SIGNIN_BTN_HTML, EYE_SHOW_ICON_SVG, EYE_HIDE_ICON_SVG, BACK_CHEVRON_ICON_SVG } from "./icons.js";
 import { getPhotoTagOptions, photoTagLabel } from "./photo-tags.js";
@@ -23,7 +23,7 @@ const OVERLAY_CLEAR_DELAY_MS = 420;
 // Matches .rv-write-panel's grid-template-rows transition duration
 // (styles.css, var(--t-spring) = 0.35s) so _restoreReviewSummary() waits for
 // the shut-collapse to actually finish before swapping in the summary HTML.
-const REVIEW_PANEL_ANIMATION_MS = 350;
+const REVIEW_PANEL_ANIMATION_MS = 250;
 // Fallback for releasing _insertReviewPanel()'s temporary height lock if a
 // "transitionend" never fires (e.g. .rv-write-panel's grid-template-rows
 // transition gets interrupted, or reduced-motion collapses its duration to
@@ -311,7 +311,7 @@ export async function submitReview(placeId, rating, text, images = []) {
   const identity = await _resolveReviewIdentity();
   if (!identity) return { success: false, error: "invalid_token" };
 
-  const payload = { action: "submit", placeId, rating, text: text || "", ...identity };
+  const payload = { action: "submit", placeId, rating: Number(rating) || null, text: text || "", ...identity };
 
   try {
     const res = await fetch("/api/reviews", {
@@ -523,21 +523,25 @@ function _removeLocalReviewEntry(placeId) {
 
 function _updateLocalReview(placeId, rating, text, status) {
   if (status !== "yes" && status !== "updated") return;
+  const rated = Number(rating) >= 1 && Number(rating) <= 5;
+  if (!rated && !text) return;
   const existing = _reviewsMap.get(placeId) || { avg: 0, count: 0, items: [] };
 
   if (status === "updated") {
     existing.items = existing.items || [];
-    const total = existing.avg * existing.count;
-    existing.avg = existing.count > 0 ? (total + rating) / (existing.count + 1) : rating;
-  } else {
-    // New review
+    if (rated) {
+      const total = existing.avg * existing.count;
+      existing.avg = existing.count > 0 ? (total + rating) / (existing.count + 1) : rating;
+    }
+  } else if (rated) {
     existing.count += 1;
     existing.avg = ((existing.avg * (existing.count - 1)) + rating) / existing.count;
     existing.items = existing.items || [];
   }
 
   const showText = status === "yes" || status === "updated";
-  existing.items.unshift({ rating, text: showText ? (text || "") : "", timestamp: new Date().toISOString() });
+  existing.items = existing.items || [];
+  existing.items.unshift({ rating: rated ? rating : null, text: showText ? (text || "") : "", timestamp: new Date().toISOString() });
 
   _reviewsMap.set(placeId, existing);
   try {
@@ -755,7 +759,12 @@ function _renderPlaceReviewsContent(container, placeId, placeName) {
   const body = card.querySelector(".rv-overlay-body");
   body.querySelectorAll(".rv-write-trigger").forEach((button) => button.remove());
   container.replaceChildren(card);
-  header.querySelector(".rv-write-trigger").addEventListener("click", () => openPlaceReviewForm(container, placeId, placeName));
+  header.querySelector(".rv-write-trigger").addEventListener("click", (event) => {
+    const trigger = event.currentTarget;
+    if (container.querySelector(".rv-write-panel:not(.shut)")) return;
+    trigger.disabled = true;
+    openPlaceReviewForm(container, placeId, placeName);
+  });
   _wireReviewPhotos(container, placeName);
 }
 
@@ -793,7 +802,14 @@ function _restoreReviewSummary(overlay) {
     if (!activePanel || isReduceMotionActive()) renderSummary();
     else {
       activePanel.classList.add("shut");
-      window.setTimeout(renderSummary, REVIEW_PANEL_ANIMATION_MS);
+      const finish = (event) => {
+        if (event && event.propertyName !== "grid-template-rows") return;
+        activePanel.removeEventListener("transitionend", finish);
+        window.clearTimeout(fallback);
+        renderSummary();
+      };
+      const fallback = window.setTimeout(finish, REVIEW_PANEL_ANIMATION_MS + 40);
+      activePanel.addEventListener("transitionend", finish);
     }
     return;
   }
@@ -905,8 +921,9 @@ function _buildReviewCard(review) {
   return `<div class="rv-review-card">
     <div class="rv-review-body">
       <div class="rv-review-meta">
-        <span class="rv-review-stars">${buildStarDisplay(rating, "12")}</span>
-        <span class="rv-review-score">${rating.toFixed(1)}</span>
+        ${rating
+          ? `<span class="rv-review-stars">${buildStarDisplay(rating, "12")}</span><span class="rv-review-score">${rating.toFixed(1)}</span>`
+          : `<span class="rv-review-score">No rating</span>`}
         ${sourceChip}
         ${author}
         <span class="rv-review-time">${esc(timeAgo)}</span>
@@ -1007,7 +1024,9 @@ function _relativeTime(timestamp) {
  * @returns {Promise<void>}
  */
 async function _showReviewForm(placeId, overlay) {
-  overlay.querySelectorAll(".rv-write-trigger").forEach((btn) => btn.remove());
+  if (!overlay.closest(".pp-reviews-detail")) {
+    overlay.querySelectorAll(".rv-write-trigger").forEach((btn) => btn.remove());
+  }
 
   const list = overlay.querySelector(".rv-list");
   const inline = overlay.closest(".pp-reviews-detail");
@@ -1684,6 +1703,7 @@ function _wirePasswordStepEvents({ passwordToggle, passwordStep, pwBackBtn, pwNa
  *   form and switches the submit button to "Update review" when editing.
  */
 function _showRatingForm(placeId, overlay, insertBefore, existing = null) {
+  if (overlay.closest(".pp-reviews-detail") && overlay.querySelector(".rv-write-panel")) return;
   const form = document.createElement("div");
   form.className = "rv-form";
   form.appendChild(_buildFormHideButton(overlay));
@@ -1697,7 +1717,10 @@ function _showRatingForm(placeId, overlay, insertBefore, existing = null) {
   ].join("");
   form.appendChild(header);
 
-  let selectedRating = existing?.rating || 0;
+  let selectedRating = Number(existing?.rating) || 0;
+  let submitBtn = null;
+  let selectedImages = [];
+  const canSubmit = () => selectedRating > 0 || textArea.value.trim().length > 0 || selectedImages.some((image) => (image.file || image.id) && !image.removed);
   const RATING_LABELS = ["", "Terrible", "Poor", "Okay", "Good", "Excellent"];
 
   const ratingLabel = document.createElement("span");
@@ -1707,7 +1730,7 @@ function _showRatingForm(placeId, overlay, insertBefore, existing = null) {
   const starInput = _buildStarInput((rating) => {
     selectedRating = rating;
     ratingLabel.textContent = RATING_LABELS[rating] || "";
-    submitBtn.disabled = rating === 0;
+    if (submitBtn) submitBtn.disabled = !canSubmit();
   }, selectedRating);
 
   form.appendChild(starInput);
@@ -1734,6 +1757,7 @@ function _showRatingForm(placeId, overlay, insertBefore, existing = null) {
 
   textArea.addEventListener("input", () => {
     charCounter.textContent = `${textArea.value.length}/${MAX_TEXT_LEN}`;
+    if (submitBtn) submitBtn.disabled = !canSubmit();
   });
 
   textGroup.appendChild(textLabel);
@@ -1758,7 +1782,7 @@ function _showRatingForm(placeId, overlay, insertBefore, existing = null) {
   const imagePreview = document.createElement("div");
   imagePreview.className = "rv-image-preview";
   const photoTagOptions = getPhotoTagOptions(_placePhotoContexts.get(String(placeId)));
-  let selectedImages = Array.isArray(existing?.images)
+  selectedImages = Array.isArray(existing?.images)
     ? existing.images.map((image) => ({ ...image, originalPhotoTag: image.originalPhotoTag ?? image.photoTag ?? "", removed: false }))
     : [];
 
@@ -1817,13 +1841,14 @@ function _showRatingForm(placeId, overlay, insertBefore, existing = null) {
         tagOptions.appendChild(tagButton);
       });
       details.append(tagHeader, tagOptions);
-      remove.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>`;
+      remove.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>`;
       visual.append(img, remove);
       item.append(visual, details);
       imagePreview.appendChild(item);
     });
     imagePicker.classList.toggle("hide", visibleImages.length >= MAX_REVIEW_IMAGES);
     imageHint.textContent = `${visibleImages.length} of ${MAX_REVIEW_IMAGES} photos · JPG, PNG or WebP`;
+    if (submitBtn) submitBtn.disabled = !canSubmit();
   };
 
   imageInput.addEventListener("change", () => {
@@ -1840,18 +1865,18 @@ function _showRatingForm(placeId, overlay, insertBefore, existing = null) {
   form.appendChild(imageGroup);
   renderImagePreview();
 
-  const submitBtn = document.createElement("button");
+  submitBtn = document.createElement("button");
   submitBtn.className = "rv-submit-btn btn-primary";
   submitBtn.type = "button";
   submitBtn.textContent = existing ? "Update review" : "Submit review";
-  submitBtn.disabled = selectedRating === 0;
+  submitBtn.disabled = !canSubmit();
 
   const note = document.createElement("p");
   note.className = "rv-form-note";
   note.textContent = "Your review will appear immediately.";
 
   submitBtn.addEventListener("click", async () => {
-    if (selectedRating === 0) return;
+    if (!canSubmit()) return;
 
     const text = textArea.value.trim();
     if (text && text.length < MIN_TEXT_LEN) {
@@ -1922,20 +1947,9 @@ function _showRatingForm(placeId, overlay, insertBefore, existing = null) {
 
   _insertReviewPanel(insertBefore, form);
   if (overlay.closest(".pp-reviews-detail")) {
-    const keepFieldVisible = () => {
-      const body = overlay.closest("#place-sheet-body");
-      if (!body) return;
-      const bodyRect = body.getBoundingClientRect();
-      const fieldRect = textArea.getBoundingClientRect();
-      const topGap = 12;
-      const bottomGap = 16;
-      if (fieldRect.bottom > bodyRect.bottom - bottomGap) body.scrollTop += fieldRect.bottom - bodyRect.bottom + bottomGap;
-      else if (fieldRect.top < bodyRect.top + topGap) body.scrollTop -= bodyRect.top + topGap - fieldRect.top;
-    };
+    scrollPlaceSheetTo(form.closest(".rv-write-panel") || form);
     setTimeout(() => {
       textArea.focus({ preventScroll: true });
-      keepFieldVisible();
-      window.visualViewport?.addEventListener("resize", keepFieldVisible, { once: true });
     }, isReduceMotionActive() ? 0 : REVIEW_PANEL_ANIMATION_MS);
   }
 }
@@ -1956,7 +1970,7 @@ function _insertReviewPanel(insertBefore, contentEl) {
 
   const card = insertBefore.closest(".rv-overlay-card");
   if (!card || insertBefore.closest(".pp-reviews-detail") || isReduceMotionActive()) {
-    requestAnimationFrame(() => requestAnimationFrame(() => panel.classList.remove("shut")));
+    requestAnimationFrame(() => panel.classList.remove("shut"));
     return;
   }
 

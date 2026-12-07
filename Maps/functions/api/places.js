@@ -16,9 +16,9 @@
 import { allowedOrigin, json } from "../_shared.js";
 import { buildLabelToIdMap, normaliseAddress, normaliseTags, isSponsorActiveForDate, extractCityFromAddress } from "../_gas-compat.js";
 import { parseGoogleReviewsField } from "../_google-maps.js";
-import { getPlaceIdsWithReviewImages } from "../_review-images.js";
-import { getPlaceIdsWithPhotos } from "../_place-photos.js";
-import { googleMapsLink, googleMapsLinkForPlace, isValidGooglePreviewUrl, resolveGooglePreviewImage } from "../_google-preview.js";
+import { getPlaceIdsWithReviewImages, getPlaceReviewImages } from "../_review-images.js";
+import { getPlaceIdsWithPhotos, getPlacePhotos } from "../_place-photos.js";
+import { googleMapsLinkForPlace, isValidGooglePreviewUrl, resolveGooglePreviewImage } from "../_google-preview.js";
 
 const SPONSOR_TIERS = ["basic", "featured", "spotlight"];
 
@@ -105,6 +105,34 @@ export function _googlePreviewImage(value) {
   return isValidGooglePreviewUrl(value) ? String(value) : "";
 }
 
+export async function placeBannerPath(db, bucket, id) {
+  if (!/^[a-z0-9]{6}$/i.test(String(id || ""))) return "";
+  const mapsUrl = await googleMapsLinkForPlace(db, id);
+  if (mapsUrl) {
+    const image = await resolveGooglePreviewImage(db, id, mapsUrl, bucket);
+    if (image?.ok) return `/api/place-preview?id=${encodeURIComponent(id)}`;
+  }
+  return _fallbackPlaceImage(db, bucket, id);
+}
+
+async function _fallbackPlaceImage(db, bucket, id) {
+  const [reviewImages, placePhotos] = await Promise.all([
+    getPlaceReviewImages(db, id),
+    getPlacePhotos(db, id),
+  ]);
+  const community = reviewImages[0] || placePhotos[0];
+  if (community?.url) return community.url;
+  if (!bucket?.list) return "";
+  const listed = await bucket.list({ prefix: `place-gallery/${id.toLowerCase()}/` });
+  const stored = (listed.objects || [])
+    .map((object) => object.key.split("/").pop() || "")
+    .filter((name) => /\.(?:jpe?g|png|webp)$/i.test(name))
+    .sort((left, right) => left.localeCompare(right, undefined, { numeric: true }))[0];
+  return stored
+    ? `/api/place-gallery?id=${encodeURIComponent(id)}&file=${encodeURIComponent(stored)}`
+    : "";
+}
+
 async function getPlacePreviewImages(links, db, bucket) {
   const linksToFetch = (Array.isArray(links) ? links : []).slice(0, 6);
   const previews = [];
@@ -112,20 +140,7 @@ async function getPlacePreviewImages(links, db, bucket) {
     previews.push(...await Promise.all(linksToFetch.slice(i, i + 2).map(async (link) => {
       const id = String(link?.id || "");
       if (!/^[a-z0-9]{6}$/i.test(id)) return null;
-      const mapsUrl = googleMapsLink(link?.url) || await googleMapsLinkForPlace(db, id);
-      const image = await resolveGooglePreviewImage(db, id, mapsUrl, bucket);
-      if (image?.ok) return [id, `/api/place-preview?id=${encodeURIComponent(id)}`];
-      // A missing link preview still has a banner when the weekly gallery job
-      // has stored photos. The link preview replaces that fallback once it exists.
-      if (!bucket?.list) return [id, ""];
-      const listed = await bucket.list({ prefix: `place-gallery/${id.toLowerCase()}/` });
-      const fallback = (listed.objects || [])
-        .map((object) => object.key.split("/").pop() || "")
-        .filter((name) => /^(?:[1-9]|10)\.(?:jpe?g|png|webp)$/i.test(name))
-        .sort((left, right) => Number.parseInt(left, 10) - Number.parseInt(right, 10))[0];
-      return [id, fallback
-        ? `/api/place-gallery?id=${encodeURIComponent(id)}&file=${encodeURIComponent(fallback.toLowerCase())}`
-        : ""];
+      return [id, await placeBannerPath(db, bucket, id)];
     })));
   }
   return Object.fromEntries(previews.filter(Boolean));

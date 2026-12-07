@@ -416,16 +416,6 @@ body.nav-mode .map-attribution-btn {
   opacity: 0;
 }
 
-.welcome-logo .welcome-logo-art,
-.welcome-logo .welcome-logo-gold,
-.welcome-logo .welcome-logo-word,
-.welcome-logo .welcome-logo-trace {
-  transform-box: fill-box;
-  transform-origin: center;
-}
-
-.welcome-logo .welcome-logo-art { will-change: transform; }
-
 .welcome-logo .welcome-logo-gold {
   fill: var(--gold);
 }
@@ -437,8 +427,8 @@ body.nav-mode .map-attribution-btn {
 .welcome-logo .welcome-logo-trace {
   fill: none;
   opacity: 0;
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
+  stroke-dasharray: var(--trace-length, 3000px);
+  stroke-dashoffset: var(--trace-length, 3000px);
   stroke-linecap: round;
   stroke-linejoin: round;
   pointer-events: none;
@@ -451,41 +441,33 @@ body.nav-mode .map-attribution-btn {
   stroke: var(--logo-word);
   stroke-width: var(--welcome-logo-trace-word-w);
 }
-.welcome-logo .welcome-logo-final { fill-opacity: 0; }
+.welcome-logo .welcome-logo-final { opacity: 0; }
 
 #welcome-screen.is-running .welcome-logo {
   opacity: 1;
 }
 
-#welcome-screen.is-running .welcome-logo .welcome-logo-art {
-  animation: welcomeLogoHold var(--t-welcome-logo-draw) both;
-}
-
 #welcome-screen.is-running .welcome-logo .welcome-logo-trace {
-  opacity: var(--welcome-logo-trace-opacity);
-  animation: welcomeLogoDraw var(--t-welcome-logo-draw) both;
+  animation: welcomeLogoDraw 0.62s linear both;
 }
 
 #welcome-screen.is-running .welcome-logo .welcome-logo-final {
-  animation: welcomeLogoFill var(--t-welcome-logo-draw) both;
+  animation: welcomeLogoFill 0.7s linear 0.42s both;
 }
 
 @keyframes welcomeLogoDraw {
-  0% { stroke-dashoffset: 1; }
-  58%, 100% { stroke-dashoffset: 0; }
+  0% { stroke-dashoffset: var(--trace-length, 3000px); opacity: 0; }
+  8% { opacity: 0.95; }
+  72% { opacity: 0.95; }
+  100% { stroke-dashoffset: 0; opacity: 0; }
 }
 
 @keyframes welcomeLogoFill {
-  0%, 34% { fill-opacity: 0; }
-  58%, 82% { fill-opacity: 1; }
-  100% { fill-opacity: var(--welcome-logo-fill-rest-opacity); }
+  0% { opacity: 0; }
+  100% { opacity: 1; }
 }
 
-@keyframes welcomeLogoHold {
-  0% { transform: scale(var(--welcome-logo-start-scale)); }
-  52%, 82% { transform: scale(1); }
-  100% { transform: scale(var(--welcome-logo-end-scale)); }
-}
+
 
 @keyframes welcomeOverlayExit {
   from {
@@ -533,14 +515,20 @@ body.dark-mode .welcome-logo .welcome-logo-trace-word {
   }
 }
 
-html.reduce-motion .welcome-logo .welcome-logo-art,
+@media (prefers-reduced-motion: reduce) {
+  .welcome-logo .welcome-logo-trace,
+  .welcome-logo .welcome-logo-final {
+    animation: none !important;
+  }
+}
+
 html.reduce-motion .welcome-logo .welcome-logo-trace,
 html.reduce-motion .welcome-logo .welcome-logo-final {
   animation: none !important;
 }
 
 html.reduce-motion .welcome-logo .welcome-logo-trace { opacity: 0; }
-html.reduce-motion .welcome-logo .welcome-logo-final { fill-opacity: 1; }
+html.reduce-motion .welcome-logo .welcome-logo-final { opacity: 1; }
 
 html.reduce-motion #welcome-screen.is-running .welcome-logo {
   opacity: 1;
@@ -1172,7 +1160,7 @@ html.reduce-motion #welcome-screen.is-closing .welcome-logo-stage {
      so the card's outer growth and this panel's inner reveal run in lockstep
      as one motion, not two visibly distinct animations racing each other —
      see _insertReviewPanel() in reviews.js and docs/PREFERENCE_LOG.md. */
-  transition: grid-template-rows var(--t-spring);
+  transition: grid-template-rows 0.25s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .rv-write-panel.shut {
   grid-template-rows: 0fr;
@@ -1527,11 +1515,16 @@ html.reduce-motion #welcome-screen.is-closing .welcome-logo-stage {
 }
 .rv-image-remove {
   position: absolute;
-  top: var(--sp-1);
-  right: var(--sp-1);
+  top: 4px;
+  right: 4px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+.rv-image-remove::before {
+  content: "";
+  position: absolute;
+  inset: -11px;
 }
 .rv-submit-btn {
   width: 100%;
@@ -5793,6 +5786,11 @@ body.dark-mode .pf-timeline-map .maplibregl-canvas {
 }
 
 html.reduce-motion .skel-bone { animation: none; }
+html.reduce-motion .pp-media-upload,
+html.reduce-motion .rv-write-panel,
+html.reduce-motion .rv-write-panel-content {
+  transition: none;
+}
 
 .menu-account-skeleton {
   display: flex;
@@ -6238,6 +6236,23 @@ html.reduce-motion .detail-banner--loading {
   opacity: 1;
   transform: none;
 }
+.detail-banner-chip {
+  position: absolute;
+  z-index: 2;
+  top: var(--sp-3);
+  left: var(--sp-3);
+  max-width: calc(100% - var(--sp-8));
+  padding: 3px var(--sp-2);
+  border-radius: var(--r-pill);
+  background: rgb(0 0 0 / 0.55);
+  color: #fff;
+  font-size: var(--txt-xs);
+  font-weight: var(--fw-medium);
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .detail-banner-provider {
   z-index: 2;
   opacity: 0;
@@ -6322,6 +6337,7 @@ body.dark-mode .detail-banner-placeholder--dark {
   display: grid;
   grid-template-rows: 1fr;
   padding-inline: var(--sp-8);
+  transition: grid-template-rows 0.25s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .pp-media-upload.is-closed {
   grid-template-rows: 0fr;
@@ -6330,6 +6346,11 @@ body.dark-mode .detail-banner-placeholder--dark {
 .pp-media-upload-inner {
   min-height: 0;
   overflow: hidden;
+}
+#place-sheet-body .pp-media-header,
+#place-sheet-body .pp-reviews-detail .pp-section-hdr {
+  position: relative;
+  z-index: 1;
 }
 .pp-media-controls {
   display: none;
@@ -6373,6 +6394,12 @@ body.dark-mode .detail-banner-placeholder--dark {
   scrollbar-width: none;
 }
 .pp-media-rail::-webkit-scrollbar { display: none; }
+.pp-media-empty {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-8) var(--sp-3);
+  color: var(--text-3);
+  font-size: var(--txt-sm);
+}
 .pp-media-item {
   position: relative;
   width: var(--place-media-card-w);

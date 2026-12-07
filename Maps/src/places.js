@@ -1,7 +1,7 @@
 import { focusMapPoint, map, scheduleMapViewportSync } from "./map-init.js";
 import { appSettingsReady, getAppSettings, getExpandedSearchTerms } from "./app-settings.js";
 import { PLACE_CONFIG, iconContent, makePlaceMarkerHTML, getThemeRailShopPurple, typeIcon, GOOGLE_G_LOGO_SVG } from "./icons.js";
-import { esc, escA, copyToClipboard, showToast, showActionToast, hideLoadingToast, buildShareUrl, shareUrl, encryptToken, decryptToken, _decodeLegacyToken, decodeCompactRoute, decodeCompactPin, initSheetDrag, animateSheetHeight, animateElementHeight, getSavedPins, removeSavedPin, haversineDistance, getTurnstileToken, requestLocation, getHomeLocation, getCurrentLocationState, showConfirmDialog, hasGeolocation, getCurrentPosition, isReduceMotionActive } from "./utils.js";
+import { esc, escA, copyToClipboard, showToast, showActionToast, hideLoadingToast, buildShareUrl, shareUrl, encryptToken, decryptToken, _decodeLegacyToken, decodeCompactRoute, decodeCompactPin, initSheetDrag, animateSheetHeight, animateElementHeight, getSavedPins, removeSavedPin, haversineDistance, getTurnstileToken, requestLocation, getHomeLocation, getCurrentLocationState, showConfirmDialog, hasGeolocation, getCurrentPosition, isReduceMotionActive, scrollPlaceSheetTo } from "./utils.js";
 import { TURNSTILE_SITE_KEY, isInsideFinland } from "./config.js";
 import { setActiveTab, refreshHeatmapSource, isHeatmapActive, syncHomeMarker, showCurrentLocation } from "./map-controls.js";
 import { dir, placeDestMarker, updateGoButton, openDirPanel, stopPick, loadSharedRoute, setFromPlacesContext, searchDirLocations, resetDirectionsForNewRequest } from "./directions.js";
@@ -359,13 +359,7 @@ const placeSheetCloseBtn = document.getElementById("place-sheet-close");
 const placeSheetScrim = document.getElementById("scrim");
 let _placeSheetFromListScrollTop = null;
 
-function _scrollPlaceReviewsIntoView(section) {
-  const bodyRect = placeSheetBody.getBoundingClientRect();
-  placeSheetBody.scrollTo({
-    top: placeSheetBody.scrollTop + section.getBoundingClientRect().top - bodyRect.top,
-    behavior: document.documentElement.classList.contains("reduce-motion") ? "auto" : "smooth",
-  });
-}
+
 
 function _markGoogleBanner(banner, mapsUrl) {
   if (!banner || banner.querySelector(".detail-banner-provider")) return;
@@ -453,7 +447,7 @@ function _loadDetailBanner(banner, place, placeholderCategory) {
           banner.disabled = false;
           banner.setAttribute("aria-label", category === "Events" ? "View event venue photo" : `View photos of ${place.name}`);
         };
-        _markGoogleBanner(banner, preview.sourceUrl);
+        if (preview.source === "google") _markGoogleBanner(banner, preview.sourceUrl);
         if (isReduceMotionActive()) reveal();
         else requestAnimationFrame(reveal);
         banner.addEventListener("click", (event) => {
@@ -2369,7 +2363,7 @@ function _renderPopupRating(container, placeId, placeName, ratingData, reviewsTa
   ratingEl.setAttribute("role", "button");
   ratingEl.setAttribute("tabindex", "0");
   const openReviews = () => {
-    if (isPhone()) _scrollPlaceReviewsIntoView(reviewsTarget);
+    if (isPhone()) scrollPlaceSheetTo(reviewsTarget, { edge: "start", gap: 12 });
     else openReviewsOverlay(placeId, placeName);
   };
   ratingEl.addEventListener("click", (event) => { event.stopPropagation(); openReviews(); });
@@ -2456,8 +2450,11 @@ export function openPlaceSheet(place, { fromListScrollTop = null } = {}) {
   hdr.className = "pp-hdr";
   hdr.innerHTML =
     `<span class="pp-icon" style="color:${cssColor}"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">${_placeVisualIconHTML(visual)}</svg></span>` +
-    `<span class="pp-badge" style="background:color-mix(in srgb, ${cssColor} 12%, transparent);color:${cssColor}">${esc(specificTypeLabel)}</span>` +
     (popupSponsor ? `<span class="pp-sponsor-badge" title="This place is featured by us. All listings are community-sourced — being featured does not affect halal verification.">Featured</span>` : ``);
+  const typeChip = document.createElement("span");
+  typeChip.className = "detail-banner-chip";
+  typeChip.textContent = specificTypeLabel;
+  banner.append(typeChip);
   // Tap-to-show tooltip on mobile for the Featured badge
   const featBadge = hdr.querySelector(".pp-sponsor-badge");
   if (featBadge) {
@@ -2665,10 +2662,11 @@ export function openPlaceSheet(place, { fromListScrollTop = null } = {}) {
   import("./place-media.js").then(({ mountPlaceMedia }) => {
     if (!mediaHost.isConnected) return;
     mediaController = mountPlaceMedia(mediaHost, place, {
-      onLayoutChange: () => {
+      onLayoutChange: (element) => {
         placeSheetSnap.remeasure({ preserveExpansion: true });
+        if (element) scrollPlaceSheetTo(element);
       },
-      onAddPhotos: (target, onClose, onOpen) => openPlacePhotoUpload(place.id, place.name, target, onClose, onOpen),
+      onAddPhotos: (target, onClose, onOpen) => openPlacePhotoUpload(place.id, place.name, place, target, onClose, onOpen),
     });
   }).catch(() => { /* Photos are optional; place details remain complete. */ });
   const _onPlaceMediaChanged = (event) => {

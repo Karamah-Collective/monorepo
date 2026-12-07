@@ -909,9 +909,10 @@ function _renderProfileSectionSummary(kind, list) {
   let headline = "";
   let chips = [];
   if (kind === "reviews") {
-    const average = items.reduce((sum, item) => sum + (Number(item.rating) || 0), 0) / items.length;
+    const rated = items.filter((item) => Number(item.rating) >= 1);
+    const average = rated.reduce((sum, item) => sum + Number(item.rating), 0) / (rated.length || 1);
     headline = `${items.length} review${items.length === 1 ? "" : "s"}`;
-    chips = [[headline, "headline"], [`${average.toFixed(1)} avg`, "rating"]];
+    chips = [[headline, "headline"], rated.length ? [`${average.toFixed(1)} avg`, "rating"] : ["No ratings", "rating"]];
   } else {
     const counts = items.reduce((result, item) => {
       const status = item.status === "live" || item.status === "rejected" ? item.status : "pending";
@@ -1577,6 +1578,9 @@ function _handleSubmissionNotifications(kind, currentList) {
 
 function _buildMyReviewRow(r) {
   const rating = Number(r.rating) || 0;
+  const ratingMarkup = rating
+    ? `<span class="rv-review-stars">${buildStarDisplay(rating, "12")}</span><span class="rv-review-score">${rating.toFixed(1)}</span>`
+    : `<span class="rv-review-score">No rating</span>`;
   const images = Array.isArray(r.images) && r.images.length
     ? `<div class="acc-review-images">${r.images.map((image, index) => image.src
       ? `<img src="${escA(image.src)}" alt="Review photo ${index + 1}" loading="lazy" decoding="async">`
@@ -1585,8 +1589,7 @@ function _buildMyReviewRow(r) {
   return `<div class="rv-review-card acc-review-row" data-place-id="${esc(r.placeId)}">
     <div class="rv-review-body">
       <div class="rv-review-meta">
-        <span class="rv-review-stars">${buildStarDisplay(rating, "12")}</span>
-        <span class="rv-review-score">${rating.toFixed(1)}</span>
+        ${ratingMarkup}
         <span class="rv-review-time">${esc(_timeAgo(r.timestamp))}</span>
       </div>
       <button class="acc-review-place-name pf-detail-review-place-name" type="button" data-place-id="${esc(r.placeId)}">${esc(r.placeName || "Unknown place")}</button>

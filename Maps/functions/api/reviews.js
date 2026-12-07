@@ -68,11 +68,17 @@ export async function onRequestGet(context) {
       const placeId = row.place_id;
       const rating = Number(row.rating);
       const status = (row.status || "").toString().trim().toLowerCase();
-      if (status === "yes" && rating >= 1 && rating <= 5) {
-        const g = ensure(placeId);
-        g.total++;
-        g.sum += rating;
-        g.items.push({ id: String(row.id), rating, text: status === "yes" ? (row.text || "").toString() : "", timestamp: (row.timestamp || "").toString(), source: "community" });
+      if (status === "yes") {
+        const rated = rating >= 1 && rating <= 5;
+        const visibleText = (row.text || "").toString();
+        if (rated || visibleText) {
+          const g = ensure(placeId);
+          if (rated) {
+            g.total++;
+            g.sum += rating;
+          }
+          g.items.push({ id: String(row.id), rating: rated ? rating : null, text: visibleText, timestamp: (row.timestamp || "").toString(), source: "community" });
+        }
       }
       if (placeId) {
         const g = ensure(placeId);
@@ -139,8 +145,8 @@ export async function onRequestPost(context) {
     if (!placeId) return json({ error: "Missing required fields" }, 400, headers);
     const identity = await resolveFirebaseIdentity(body.idToken, request, body.localReview === true);
     if (!identity) return json({ reviewed: false }, 200, headers);
-    const row = await db.prepare("SELECT rating FROM reviews WHERE place_id = ? AND email_hash = ? AND status != 'no'").bind(placeId, identity.emailHash).first();
-    return json(row ? { reviewed: true, rating: Number(row.rating) } : { reviewed: false }, 200, headers);
+    const row = await db.prepare("SELECT rating, text FROM reviews WHERE place_id = ? AND email_hash = ? AND status != 'no'").bind(placeId, identity.emailHash).first();
+    return json(row ? { reviewed: true, rating: Number(row.rating) || 0, text: row.text || "" } : { reviewed: false }, 200, headers);
   }
 
   // ── submit: create or update the caller's review for a place ──
@@ -151,8 +157,9 @@ export async function onRequestPost(context) {
     const placeId = truncate((body.placeId || "").trim(), MAX_PLACE_ID_LEN);
     if (!placeId) return json({ error: "Missing required fields" }, 400, headers);
 
-    const rating = parseInt(body.rating, 10);
-    if (!rating || rating < 1 || rating > 5) return json({ error: "invalid_rating" }, 400, headers);
+    const ratingValue = body.rating == null || body.rating === "" ? null : parseInt(body.rating, 10);
+    if (ratingValue != null && (!ratingValue || ratingValue < 1 || ratingValue > 5)) return json({ error: "invalid_rating" }, 400, headers);
+    const rating = ratingValue;
 
     let text = truncate((body.text || "").trim(), MAX_TEXT_LEN);
     if (text && text.length < MIN_TEXT_LEN) return json({ error: "text_too_short" }, 400, headers);
@@ -237,7 +244,7 @@ export async function onRequestPost(context) {
     const reviews = results.map((row) => ({
       placeId: row.place_id,
       placeName: row.name || "",
-      rating: Number(row.rating),
+      rating: Number(row.rating) || 0,
       text: row.text || "",
       timestamp: row.timestamp || "",
       images: imagesByReview.get(String(row.id)) || [],

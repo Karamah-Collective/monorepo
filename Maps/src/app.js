@@ -47,7 +47,9 @@ import { initPhonePages } from "./phone-pages.js";
 initInstallExperience();
 
 const WELCOME_LOGO_URL = "/LOGO%20-%20Manarah.svg";
-const WELCOME_LOGO_CYCLE_MS = 1550;
+const WELCOME_LOGO_CYCLE_MS = 1500;
+const WELCOME_LOGO_TRACE_COUNT = 16;
+const WELCOME_LOGO_TRACE_STEP_MS = 28;
 const WELCOME_REVEAL_SETTLE_MS = 180;
 const WELCOME_OVERLAY_EXIT_MS = 420;
 const SOFT_LOCATION_START_BUDGET_MS = 900;
@@ -56,14 +58,62 @@ const WELCOME_MIN_VISIBLE_MS = 1100;
 const TUTORIAL_DELAY_MS = 800;
 const _welcomeStartedAt = performance.now();
 
+function _welcomeLogoSubpaths(d) {
+  const parts = [];
+  let start = 0;
+  for (let i = 1; i < d.length; i++) {
+    if ((d[i] === "M" || d[i] === "m") && /[\sZz]/.test(d[i - 1])) {
+      parts.push(d.slice(start, i).trim());
+      start = i;
+    }
+  }
+  const tail = d.slice(start).trim();
+  if (tail) parts.push(tail);
+  return parts.filter((part) => /[LlCc]/.test(part));
+}
+
+function _welcomeLogoBox(d) {
+  const nums = d.match(/-?\d*\.?\d+/g);
+  if (!nums) return null;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i + 1 < nums.length; i += 2) {
+    const x = Number(nums[i]);
+    const y = Number(nums[i + 1]);
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+  }
+  if (!Number.isFinite(minX)) return null;
+  return { cx: (minX + maxX) / 2, cy: (minY + maxY) / 2, area: (maxX - minX) * (maxY - minY) };
+}
+
 function _addWelcomeLogoTrace(path, className) {
-  const trace = path.cloneNode(false);
-  trace.removeAttribute("fill");
-  trace.removeAttribute("fill-opacity");
-  trace.setAttribute("pathLength", "1");
-  trace.classList.add("welcome-logo-trace", className);
-  path.before(trace);
+  const items = _welcomeLogoSubpaths(path.getAttribute("d") || "")
+    .map((d) => ({ d, box: _welcomeLogoBox(d) }))
+    .filter((item) => item.box);
+  const isWord = className.endsWith("word");
+  // shortcut: the tiniest ornaments stay in the fill, draw them too if the sketch still looks thin.
+  const drawn = isWord
+    ? items.sort((a, b) => a.box.cx - b.box.cx)
+    : items.sort((a, b) => b.box.area - a.box.area).slice(0, WELCOME_LOGO_TRACE_COUNT);
+  drawn.forEach((item, index) => {
+    const trace = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    trace.setAttribute("d", item.d);
+    trace.classList.add("welcome-logo-trace", className);
+    if (!isWord && index > 0) trace.style.animationDelay = `${index * WELCOME_LOGO_TRACE_STEP_MS}ms`;
+    path.before(trace);
+  });
   path.classList.add("welcome-logo-final");
+}
+
+function _armWelcomeLogo(svg) {
+  svg.querySelectorAll(".welcome-logo-trace").forEach((trace) => {
+    trace.style.setProperty("--trace-length", `${Math.max(1, Math.ceil(trace.getTotalLength()))}px`);
+  });
 }
 
 function _getWelcomeLogoPathFill(path) {
@@ -90,7 +140,6 @@ function _prepareWelcomeLogo(svg) {
     path.classList.add(isGoldPath ? "welcome-logo-gold" : "welcome-logo-word");
     _addWelcomeLogoTrace(path, isGoldPath ? "welcome-logo-trace-gold" : "welcome-logo-trace-word");
   });
-
   return svg;
 }
 
@@ -110,6 +159,8 @@ async function _loadWelcomeLogo() {
 function _startWelcomeLogo() {
   const welcome = document.getElementById("welcome-screen");
   if (!welcome || welcome.hidden) return false;
+  const logo = welcome.querySelector(".welcome-logo");
+  if (logo) _armWelcomeLogo(logo);
   welcome.classList.add("is-running");
   return true;
 }

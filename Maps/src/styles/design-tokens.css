@@ -261,7 +261,10 @@ body.promos-disabled .pp-promo-btn { display: none; }
   --t-phone-chrome-compact: 0.42s cubic-bezier(0.16, 1, 0.3, 1);
   --t-phone-refine-bar: 0.52s cubic-bezier(0.16, 1, 0.3, 1);
   --t-phone-refine-bar-collapse: 0.38s cubic-bezier(0.16, 1, 0.3, 1);
-  --t-welcome-logo-draw: 1.55s cubic-bezier(0.65, 0, 0.35, 1);
+  --t-welcome-logo-draw: 1.7s;
+  --welcome-logo-trace-opacity: 0.9;
+  --welcome-logo-trace-gold-w: 7;
+  --welcome-logo-trace-word-w: 5;
   --t-welcome-overlay-exit: 0.42s cubic-bezier(0.16, 1, 0.3, 1);
 
   /* Aggressive deceleration — modern "materialize" feel for sheets & panels */
@@ -284,12 +287,7 @@ body.promos-disabled .pp-promo-btn { display: none; }
   --welcome-logo-tablet-max-w: 360px;
   --welcome-logo-phone-vw: 82vw;
   --welcome-logo-phone-max-w: 320px;
-  --welcome-logo-start-scale: 0.992;
-  --welcome-logo-end-scale: 0.998;
-  --welcome-logo-trace-opacity: 0.72;
-  --welcome-logo-fill-rest-opacity: 0.92;
-  --welcome-logo-trace-gold-w: 5;
-  --welcome-logo-trace-word-w: 1.45;
+
 
   /* card inner spacing — uniform across all card types */
   --card-pad: var(--sp-7);
@@ -362,7 +360,7 @@ body.promos-disabled .pp-promo-btn { display: none; }
   --photo-viewer-stage-bg: oklch(0.17 0.01 155);
   --review-media-size: 88px;
   --review-preview-size: 88px;
-  --review-media-remove-size: 44px;
+  --review-media-remove-size: 22px;
   --review-compose-min-h: 76px;
   --count-badge-min-w: 22px;
   --media-credit-bg: color-mix(in srgb, var(--text) 72%, transparent);
