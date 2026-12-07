@@ -1,20 +1,10 @@
 import { allowsPermissions } from "../../shared/admin-access.mjs";
-import { sendProjectInvitationEmail, sendProjectDigestEmail } from "./_project-email.js";
+import { sendProjectInvitationEmail } from "./_project-email.js";
 
 export const PROJECT_ROLES = ["viewer", "contributor", "manager", "project-admin"];
 export const WORKSPACE_ROLES = ["viewer", "member", "admin", "owner"];
-export const TASK_STATUSES = ["inbox", "assigned", "in_progress", "in_review", "blocked", "completed", "cancelled"];
-export const TASK_PRIORITIES = ["p1", "p2", "p3", "low", "normal", "medium", "high", "urgent"];
-export const STANDARD_PROJECT_LABELS = [
-  ["Research & Strategy", "#2b745c"],
-  ["Content & People", "#3d6b8a"],
-  ["Ops & Legal", "#8a6a3d"],
-  ["Technology", "#355c78"],
-  ["Shariah Compliance", "#6b4c7a"],
-  ["External", "#8a3d3d"],
-  ["Review", "#5c6b3d"],
-  ["Decision", "#4d5c6b"],
-];
+export const TASK_STATUSES = ["inbox", "assigned", "in_progress", "blocked", "completed", "cancelled"];
+export const TASK_PRIORITIES = ["low", "normal", "medium", "high", "urgent"];
 export const TASK_VISIBILITY = ["all", "assigned", "own"];
 export const PROJECT_PERMISSION_KEYS = [
   "can_view_project", "can_read_tasks", "can_create_tasks", "can_edit_own_tasks",
@@ -110,29 +100,9 @@ async function encryptNotificationSecret(env, value) {
 function displayNameFromEmail(email) {
   return String(email || "").split("@")[0].replace(/[._-]+/g, " ").trim().split(/\s+/).filter(Boolean).map((part) => part[0].toUpperCase() + part.slice(1)).join(" ");
 }
-const LEGACY_PRIORITY = { urgent: "p1", high: "p1", medium: "p2", normal: "p3", low: "p3", "no-priority": "p3" };
 export function normalizeTaskPriority(value) {
-  if (value === undefined || value === null) return null;
-  const priority = String(value);
-  if (priority === "" || priority === "no-priority") return "p3";
-  if (LEGACY_PRIORITY[priority]) return LEGACY_PRIORITY[priority];
-  return TASK_PRIORITIES.includes(priority) ? priority : null;
-}
-export function normalizeEstimatedHours(value) {
-  if (value === undefined) return undefined;
-  if (value === null || value === "") return null;
-  const hours = Number(value);
-  if (!Number.isFinite(hours) || hours < 0 || hours > 1000) return { error: "Estimated hours must be between 0 and 1000." };
-  return Math.round(hours * 4) / 4;
-}
-function isDriveUrl(value) {
-  if (!value) return false;
-  try {
-    const host = new URL(value).hostname.toLowerCase();
-    return host === "drive.google.com" || host.endsWith(".google.com") || host === "docs.google.com";
-  } catch {
-    return false;
-  }
+  if (value === "no-priority" || value === "") return "normal";
+  return TASK_PRIORITIES.includes(value) ? value : null;
 }
 export function normalizeTaskStatus(value) {
   if (value === "planned") return "inbox";
@@ -291,9 +261,8 @@ function taskFromRow(row) {
   return {
     id: row.id, projectId: row.project_id, taskNumber: Number(row.task_number), title: row.title,
     description: row.description || "", columnId: row.column_id, statusCategory: row.status_category,
-    priority: row.priority, assignee: row.assignee_uid || row.assignee_email ? { uid: row.assignee_uid || row.assignee_email, email: row.assignee_email, name: displayNameFromEmail(row.assignee_email) } : null,
+    priority: row.priority, assignee: row.assignee_uid || row.assignee_email ? { uid: row.assignee_uid, email: row.assignee_email } : null,
     startAt: row.start_at, dueAt: row.due_at, milestoneId: row.milestone_id,
-    driveUrl: row.drive_url || "", estimatedHours: row.estimated_hours == null ? null : Number(row.estimated_hours),
     source: row.source_type || row.source_id ? { domain: row.source_domain, type: row.source_type, id: row.source_id, action: row.source_action } : null,
     position: Number(row.position || 0), revision: Number(row.revision || 1),
     createdBy: { uid: row.created_by_uid, email: row.created_by_email }, createdAt: row.created_at,
@@ -912,10 +881,9 @@ async function requireProject(db, projectId, actor, access, minimum = "viewer") 
   if (!canProjectCapability(projectAccess, minimum)) return { error: "You do not have access to this project action.", status: 403 };
   return projectAccess;
 }
-export function taskVisibilityClause(projectAccess, actor, alias = "") {
-  const column = (name) => `${alias}${name}`;
-  if (projectAccess?.taskVisibility === "own") return [`(${column("created_by_uid")}=? OR lower(${column("created_by_email")})=lower(?) OR ${column("assignee_uid")}=? OR lower(${column("assignee_email")})=lower(?))`, [actorUid(actor), actorEmail(actor), actorUid(actor), actorEmail(actor)]];
-  if (projectAccess?.taskVisibility === "assigned") return [`(${column("assignee_uid")}=? OR lower(${column("assignee_email")})=lower(?))`, [actorUid(actor), actorEmail(actor)]];
+export function taskVisibilityClause(projectAccess, actor) {
+  if (projectAccess?.taskVisibility === "own") return ["(created_by_uid=? OR lower(created_by_email)=lower(?) OR assignee_uid=? OR lower(assignee_email)=lower(?))", [actorUid(actor), actorEmail(actor), actorUid(actor), actorEmail(actor)]];
+  if (projectAccess?.taskVisibility === "assigned") return ["(assignee_uid=? OR lower(assignee_email)=lower(?))", [actorUid(actor), actorEmail(actor)]];
   return ["1=1", []];
 }
 export function canSeeTask(task, projectAccess, actor) {
@@ -1017,8 +985,7 @@ export async function createProject(db, data, actor, access) {
   const projectId = newId("project"); const timestamp = now();
   try {
     await db.prepare("INSERT INTO projects (id,workspace_id,name,key,description,visibility,created_by_uid,created_by_email,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)").bind(projectId, workspaceId, name, key, safe(data.description, 1000), data.visibility === "restricted" ? "restricted" : "workspace", actorUid(actor), actorEmail(actor), timestamp, timestamp).run();
-    for (const [index, [suffix, label, status]] of [["inbox","Inbox","inbox"],["progress","In progress","in_progress"],["review","In review","in_review"],["blocked","Blocked","blocked"],["done","Done","completed"],["cancelled","Cancelled","cancelled"]].entries()) await db.prepare("INSERT INTO project_columns (id,project_id,name,status_category,position) VALUES (?,?,?,?,?)").bind(`${projectId}-${suffix}`, projectId, label, status, (index + 1) * 10).run();
-    for (const [name, color] of STANDARD_PROJECT_LABELS) await db.prepare("INSERT OR IGNORE INTO project_labels (id,project_id,name,color) VALUES (?,?,?,?)").bind(`${projectId}-label-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, projectId, name, color).run();
+    for (const [index, [suffix, label, status]] of [["inbox","Inbox","inbox"],["progress","In progress","in_progress"],["blocked","Blocked","blocked"],["done","Done","completed"],["cancelled","Cancelled","cancelled"]].entries()) await db.prepare("INSERT INTO project_columns (id,project_id,name,status_category,position) VALUES (?,?,?,?,?)").bind(`${projectId}-${suffix}`, projectId, label, status, (index + 1) * 10).run();
     // Project capabilities are evaluated from the workspace membership in the
     // web client. A project creator must therefore also be a workspace member;
     // preserve an existing owner/admin role and add a regular member only when
@@ -1125,13 +1092,9 @@ export async function createProjectTask(db, data, actor, access) {
     if (Number(field.required) && !value) return { error: `A value is required for custom field ${safe(field.name, 100)}.`, status: 400 };
     if (value) customValues.push({ fieldId: field.id, value });
   }
-  const driveUrl = data.driveUrl !== undefined ? normalizeProjectExternalUrl(data.driveUrl) || "" : "";
-  if (data.driveUrl && !driveUrl) return { error: "Drive links must use HTTP or HTTPS.", status: 400 };
-  const estimatedHours = normalizeEstimatedHours(data.estimatedHours);
-  if (estimatedHours?.error) return { ...estimatedHours, status: 400 };
   const id = newId("task"); const timestamp = now();
-  await db.prepare(`INSERT INTO project_tasks (id,project_id,task_number,title,description,column_id,status_category,priority,assignee_uid,assignee_email,start_at,due_at,milestone_id,source_domain,source_type,source_id,source_action,dedupe_key,position,created_by_uid,created_by_email,created_at,updated_at,drive_url,estimated_hours)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id, data.projectId, await nextTaskNumber(db, data.projectId), title, safe(data.description, 10000), column.id, column.status_category, requestedPriority, assigneeUid, assigneeEmail, dates.startAt, dates.dueAt, milestoneId, safe(data.sourceDomain, 80), safe(data.sourceType, 120), safe(data.sourceId, 180), safe(data.sourceAction, 120), safe(data.dedupeKey, 300) || null, position, actorUid(actor), actorEmail(actor), timestamp, timestamp, driveUrl, estimatedHours ?? null).run();
+  await db.prepare(`INSERT INTO project_tasks (id,project_id,task_number,title,description,column_id,status_category,priority,assignee_uid,assignee_email,start_at,due_at,milestone_id,source_domain,source_type,source_id,source_action,dedupe_key,position,created_by_uid,created_by_email,created_at,updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id, data.projectId, await nextTaskNumber(db, data.projectId), title, safe(data.description, 10000), column.id, column.status_category, requestedPriority, assigneeUid, assigneeEmail, dates.startAt, dates.dueAt, milestoneId, safe(data.sourceDomain, 80), safe(data.sourceType, 120), safe(data.sourceId, 180), safe(data.sourceAction, 120), safe(data.dedupeKey, 300) || null, position, actorUid(actor), actorEmail(actor), timestamp, timestamp).run();
   for (const item of customValues) await db.prepare("INSERT INTO project_task_custom_values (task_id,field_id,value_text,updated_by_uid,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(task_id,field_id) DO UPDATE SET value_text=excluded.value_text,updated_by_uid=excluded.updated_by_uid,updated_at=excluded.updated_at").bind(id, item.fieldId, item.value, actorUid(actor), timestamp).run();
   await event(db, id, "created", "", column.status_category, "", actor);
   return { success: true, task: taskFromRow(await getTask(db, id)) };
@@ -1183,13 +1146,8 @@ export async function updateProjectTask(db, data, actor, access) {
   if (moving && !column) return { error: "A valid destination project column is required.", status: 400 };
   if (data.columnId && !column) return { error: "The column does not belong to this project.", status: 400 };
   const status = column?.status_category || requestedStatus || task.status_category;
-  const driveUrl = data.driveUrl !== undefined ? (data.driveUrl ? normalizeProjectExternalUrl(data.driveUrl) : "") : (task.drive_url || "");
-  if (data.driveUrl && !driveUrl) return { error: "Drive links must use HTTP or HTTPS.", status: 400 };
-  if (status === "completed" && task.status_category !== "completed" && !isDriveUrl(driveUrl)) return { error: "A task is Done only when its Drive link is attached.", status: 400 };
-  const estimatedHours = data.estimatedHours !== undefined ? normalizeEstimatedHours(data.estimatedHours) : task.estimated_hours;
-  if (estimatedHours?.error) return { ...estimatedHours, status: 400 };
-  const values = [requestedProjectId, moving ? await nextTaskNumber(db, requestedProjectId) : task.task_number, data.title !== undefined ? safe(data.title, 240) : task.title, data.description !== undefined ? safe(data.description, 10000) : task.description, column?.id || task.column_id, status, priority, nextAssigneeUid, nextAssigneeEmail, data.startAt !== undefined ? dates.startAt : task.start_at, data.dueAt !== undefined ? dates.dueAt : task.due_at, nextMilestoneId, position, status === "completed" ? (task.completed_at || now()) : null, driveUrl || "", estimatedHours ?? null, Number(task.revision || 1) + 1, now(), task.id];
-  await db.prepare("UPDATE project_tasks SET project_id=?,task_number=?,title=?,description=?,column_id=?,status_category=?,priority=?,assignee_uid=?,assignee_email=?,start_at=?,due_at=?,milestone_id=?,position=?,completed_at=?,drive_url=?,estimated_hours=?,revision=?,updated_at=? WHERE id=?").bind(...values).run();
+  const values = [requestedProjectId, moving ? await nextTaskNumber(db, requestedProjectId) : task.task_number, data.title !== undefined ? safe(data.title, 240) : task.title, data.description !== undefined ? safe(data.description, 10000) : task.description, column?.id || task.column_id, status, priority, nextAssigneeUid, nextAssigneeEmail, data.startAt !== undefined ? dates.startAt : task.start_at, data.dueAt !== undefined ? dates.dueAt : task.due_at, nextMilestoneId, position, status === "completed" ? (task.completed_at || now()) : null, Number(task.revision || 1) + 1, now(), task.id];
+  await db.prepare("UPDATE project_tasks SET project_id=?,task_number=?,title=?,description=?,column_id=?,status_category=?,priority=?,assignee_uid=?,assignee_email=?,start_at=?,due_at=?,milestone_id=?,position=?,completed_at=?,revision=?,updated_at=? WHERE id=?").bind(...values).run();
   if (moving) {
     const labels = await db.prepare("SELECT l.name FROM project_labels l JOIN project_task_labels tl ON tl.label_id=l.id WHERE tl.task_id=?").bind(task.id).all();
     await db.prepare("DELETE FROM project_task_labels WHERE task_id=?").bind(task.id).run();
@@ -1202,7 +1160,7 @@ export async function updateProjectTask(db, data, actor, access) {
   if (status !== task.status_category) await event(db, task.id, "status", task.status_category, status, data.note, actor);
   if (moving) await event(db, task.id, "project", task.project_id, requestedProjectId, data.note, actor);
   if (priority !== task.priority) await event(db, task.id, "priority", task.priority, priority, data.note, actor);
-  if ((nextAssigneeEmail || "") !== (task.assignee_email || "")) await notifyTask(db, { ...task, assignee_email: nextAssigneeEmail, project_id: requestedProjectId }, "assignment", "Task assigned", task.title, actor);
+  if ((values[8] || "") !== (task.assignee_email || "")) await notifyTask(db, { ...task, assignee_email: values[8], project_id: requestedProjectId }, "assignment", "Task assigned", task.title, actor);
   if (status === "completed" && task.status_category !== "completed") await notifyTask(db, task, "completed", "Task completed", task.title, actor);
   return { success: true, task: taskFromRow(await getTask(db, task.id)) };
 }
@@ -1460,17 +1418,14 @@ export async function saveProjectLabel(db, data, actor, access) {
 }
 export async function detachProjectLabel(db, data, actor, access) {
   const task = await getTask(db, data.taskId); if (!task) return { error: "Task not found.", status: 404 }; const allowed = await projectTaskAccess(db, task.id, actor, access, "contributor"); if (allowed.error) return allowed; if (!allowed.permissions.can_edit_own_tasks && !allowed.permissions.can_edit_any_tasks) return { error: "You cannot edit labels on this task.", status: 403 };
-  const labelId = safe(data.labelId, 180);
-  const label = await db.prepare("SELECT * FROM project_labels WHERE id=? AND project_id=?").bind(labelId, task.project_id).first();
-  await db.prepare("DELETE FROM project_task_labels WHERE task_id=? AND label_id=?").bind(task.id, labelId).run();
-  return { success: true, label: label ? { ...label, taskId: task.id, task_id: task.id } : { id: labelId, taskId: task.id, task_id: task.id } };
+  await db.prepare("DELETE FROM project_task_labels WHERE task_id=? AND label_id=?").bind(task.id, safe(data.labelId, 180)).run(); return { success: true };
 }
 export async function deleteProjectLabel(db, data, actor, access) {
   const projectId = await resolveProjectLabelId(db, data, actor, access);
   if (!projectId) return { error: "Label not found.", status: 404 };
   const allowed = await requireProject(db, projectId, actor, access, "manager"); if (allowed.error) return allowed; const label = await db.prepare("SELECT id FROM project_labels WHERE id=? AND project_id=?").bind(safe(data.id, 180), projectId).first(); if (!label) return { error: "Label not found.", status: 404 }; await db.prepare("DELETE FROM project_labels WHERE id=?").bind(label.id).run(); return { success: true };
 }
-export async function attachProjectLabel(db, data, actor, access) { const task = await getTask(db, data.taskId); if (!task) return { error: "Task not found.", status: 404 }; const allowed = await requireProject(db, task.project_id, actor, access, "contributor"); if (allowed.error) return allowed; if (!allowed.permissions.can_edit_own_tasks || !canSeeTask(task, allowed, actor)) return { error: "You cannot edit labels on this task.", status: 403 }; let label = data.labelId ? await db.prepare("SELECT * FROM project_labels WHERE id=? AND project_id=?").bind(data.labelId, task.project_id).first() : null; if (!label && data.name) { const labelId = newId("label"); await db.prepare("INSERT INTO project_labels (id,project_id,name,color) VALUES (?,?,?,?) ON CONFLICT(project_id,name) DO UPDATE SET color=excluded.color").bind(labelId, task.project_id, safe(data.name,80), safe(data.color || "#2b745c",20)).run(); label = await db.prepare("SELECT * FROM project_labels WHERE project_id=? AND lower(name)=lower(?)").bind(task.project_id, safe(data.name,80)).first(); } if (!label) return { error: "Label not found." }; await db.prepare("INSERT OR IGNORE INTO project_task_labels (task_id,label_id) VALUES (?,?)").bind(task.id,label.id).run(); return { success: true, label: { ...label, taskId: task.id, task_id: task.id } }; }
+export async function attachProjectLabel(db, data, actor, access) { const task = await getTask(db, data.taskId); if (!task) return { error: "Task not found.", status: 404 }; const allowed = await requireProject(db, task.project_id, actor, access, "contributor"); if (allowed.error) return allowed; if (!allowed.permissions.can_edit_own_tasks || !canSeeTask(task, allowed, actor)) return { error: "You cannot edit labels on this task.", status: 403 }; let label = data.labelId ? await db.prepare("SELECT * FROM project_labels WHERE id=? AND project_id=?").bind(data.labelId, task.project_id).first() : null; if (!label && data.name) { const labelId = newId("label"); await db.prepare("INSERT INTO project_labels (id,project_id,name,color) VALUES (?,?,?,?) ON CONFLICT(project_id,name) DO UPDATE SET color=excluded.color").bind(labelId, task.project_id, safe(data.name,80), safe(data.color || "#2b745c",20)).run(); label = await db.prepare("SELECT * FROM project_labels WHERE project_id=? AND lower(name)=lower(?)").bind(task.project_id, safe(data.name,80)).first(); } if (!label) return { error: "Label not found." }; await db.prepare("INSERT OR IGNORE INTO project_task_labels (task_id,label_id) VALUES (?,?)").bind(task.id,label.id).run(); return { success: true, label }; }
 
 function templateFromRow(row) {
   return { id: row.id, projectId: row.project_id, name: row.name, description: row.description || "", payload: json(row.payload_json, {}), createdByUid: row.created_by_uid, createdAt: row.created_at, updatedAt: row.updated_at };
@@ -1555,118 +1510,6 @@ export async function projectSummary(db, data, actor, access) {
 }
 
 function todayIso() { return new Date().toISOString().slice(0, 10); }
-function weekEndIso() {
-  const date = new Date();
-  const day = date.getUTCDay();
-  const daysUntilSunday = day === 0 ? 0 : 7 - day;
-  date.setUTCDate(date.getUTCDate() + daysUntilSunday);
-  return date.toISOString().slice(0, 10);
-}
-function csvCell(value) {
-  const text = String(value ?? "");
-  return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
-}
-
-export async function workspaceTaskOverview(db, data, actor, access) {
-  const projectsResult = await listProjects(db, actor, access, data);
-  if (projectsResult.error) return projectsResult;
-  const projects = projectsResult.projects || [];
-  const today = todayIso();
-  const weekEnd = weekEndIso();
-  const people = new Map();
-  const projectCounts = [];
-  const rows = [["workspace", "project", "key", "number", "title", "status", "priority", "assignee", "due", "drive", "hours", "labels"]];
-  for (const project of projects) {
-    const allowed = await requireProject(db, project.id, actor, access);
-    if (allowed.error) continue;
-    const [visibilitySql, visibilityBind] = taskVisibilityClause(allowed, actor, "t.");
-    const result = await db.prepare(`SELECT t.*, group_concat(l.name, '|') AS label_names
-      FROM project_tasks t
-      LEFT JOIN project_task_labels tl ON tl.task_id=t.id
-      LEFT JOIN project_labels l ON l.id=tl.label_id
-      WHERE t.project_id=? AND ${visibilitySql}
-      GROUP BY t.id`).bind(project.id, ...visibilityBind).all();
-    const counts = { projectId: project.id, name: project.name, open: 0, overdue: 0, dueThisWeek: 0, estimatedHoursThisWeek: 0 };
-    for (const task of result.results || []) {
-      const open = !["completed", "cancelled"].includes(task.status_category);
-      const due = String(task.due_at || "").slice(0, 10);
-      const overdue = open && due && due < today;
-      const dueThisWeek = open && due && due >= today && due <= weekEnd;
-      if (open) counts.open += 1;
-      if (overdue) counts.overdue += 1;
-      if (dueThisWeek) {
-        counts.dueThisWeek += 1;
-        counts.estimatedHoursThisWeek += Number(task.estimated_hours || 0);
-      }
-      const personKey = (task.assignee_email || "unassigned").toLowerCase();
-      const person = people.get(personKey) || { email: task.assignee_email || "", name: task.assignee_email ? displayNameFromEmail(task.assignee_email) : "Unassigned", open: 0, overdue: 0, dueThisWeek: 0 };
-      if (open) person.open += 1;
-      if (overdue) person.overdue += 1;
-      if (dueThisWeek) person.dueThisWeek += 1;
-      people.set(personKey, person);
-      rows.push([project.workspaceId || data.workspaceId || "", project.name, project.key, task.task_number, task.title, task.status_category, task.priority, task.assignee_email, due, task.drive_url, task.estimated_hours ?? "", task.label_names || ""]);
-    }
-    projectCounts.push(counts);
-  }
-  return {
-    projects: projectCounts,
-    people: [...people.values()].sort((a, b) => b.overdue - a.overdue || b.open - a.open || a.name.localeCompare(b.name)),
-    csv: rows.map((row) => row.map(csvCell).join(",")).join("\n"),
-  };
-}
-
-export async function projectCalendarIcs(db, data, actor, access) {
-  const allowed = await requireProject(db, data.projectId, actor, access);
-  if (allowed.error) return allowed;
-  const [visibilitySql, visibilityBind] = taskVisibilityClause(allowed, actor);
-  const result = await db.prepare(`SELECT * FROM project_tasks WHERE project_id=? AND ${visibilitySql} AND due_at IS NOT NULL AND status_category NOT IN ('cancelled') ORDER BY due_at`).bind(data.projectId, ...visibilityBind).all();
-  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Karamah Collective//Projects//EN", "CALSCALE:GREGORIAN", `X-WR-CALNAME:${icsText(allowed.project.name)}`];
-  for (const task of result.results || []) {
-    const due = String(task.due_at).slice(0, 10).replaceAll("-", "");
-    if (!/^\d{8}$/.test(due)) continue;
-    lines.push("BEGIN:VEVENT", `UID:${task.id}@projects.karamahcollective.com`, `SUMMARY:${icsText(task.title)}`, `DTSTART;VALUE=DATE:${due}`, `DESCRIPTION:${icsText(task.description || "")}`, "END:VEVENT");
-  }
-  lines.push("END:VCALENDAR");
-  return { ics: lines.join("\r\n"), filename: `${allowed.project.key || "project"}-due-dates.ics` };
-}
-function icsText(value) {
-  return String(value || "").replace(/[\\;,]/g, (character) => `\\${character}`).replace(/\r?\n/g, "\\n").slice(0, 500);
-}
-
-export async function sendDueTaskDigests(db, env, options = {}) {
-  if (!env?.BREVO_API_KEY || options.allowSend !== true) return { skipped: true, reason: "Digest email is disabled until BREVO_API_KEY is set and sending is explicitly allowed." };
-  const today = todayIso();
-  const result = await db.prepare(`SELECT t.*, p.name AS project_name, p.key AS project_key
-    FROM project_tasks t JOIN projects p ON p.id=t.project_id
-    WHERE t.assignee_email<>'' AND t.status_category NOT IN ('completed','cancelled')
-      AND t.due_at IS NOT NULL AND substr(t.due_at,1,10)<=?`).bind(today).all();
-  const assigned = await db.prepare(`SELECT t.*, p.name AS project_name
-    FROM project_tasks t JOIN projects p ON p.id=t.project_id
-    JOIN project_task_events e ON e.task_id=t.id AND e.event_type='created'
-    WHERE t.assignee_email<>'' AND substr(t.created_at,1,10)=? AND t.status_category NOT IN ('completed','cancelled')`).bind(today).all();
-  const byEmail = new Map();
-  const add = (row, bucket) => {
-    const email = actorEmail({ email: row.assignee_email });
-    if (!email) return;
-    const entry = byEmail.get(email) || { email, dueToday: [], overdue: [], assigned: [] };
-    entry[bucket].push(row);
-    byEmail.set(email, entry);
-  };
-  for (const row of result.results || []) add(row, String(row.due_at).slice(0, 10) < today ? "overdue" : "dueToday");
-  for (const row of assigned.results || []) add(row, "assigned");
-  const sent = [];
-  for (const entry of byEmail.values()) {
-    if (!entry.dueToday.length && !entry.overdue.length && !entry.assigned.length) continue;
-    const already = await db.prepare("SELECT 1 FROM project_digest_sends WHERE lower(recipient_email)=lower(?) AND digest_date=?").bind(entry.email, today).first();
-    if (already) continue;
-    const delivery = await sendProjectDigestEmail(env, entry);
-    if (delivery?.success) {
-      await db.prepare("INSERT OR IGNORE INTO project_digest_sends (recipient_email,digest_date) VALUES (?,?)").bind(entry.email, today).run();
-      sent.push(entry.email);
-    }
-  }
-  return { success: true, sent: sent.length };
-}
 
 export async function listProjectSavedViews(db, data, actor, access) {
   const allowed = await requireProject(db, data.projectId, actor, access); if (allowed.error) return allowed;
@@ -1693,7 +1536,7 @@ export async function deleteProjectSavedView(db, data, actor, access) {
 export async function duplicateProjectTask(db, data, actor, access) {
   const allowed = await projectTaskAccess(db, data.id, actor, access, "contributor"); if (allowed.error) return allowed;
   const task = allowed.task;
-  const result = await createProjectTask(db, { projectId: task.project_id, title: data.title || `${task.title} copy`, description: task.description, columnId: data.columnId || task.column_id, priority: task.priority, assigneeUid: data.assigneeUid || "", assigneeEmail: data.assigneeEmail || "", startAt: task.start_at, dueAt: task.due_at, milestoneId: task.milestone_id, driveUrl: task.drive_url, estimatedHours: task.estimated_hours, sourceDomain: task.source_domain, sourceType: task.source_type, sourceId: task.source_id, sourceAction: task.source_action }, actor, access);
+  const result = await createProjectTask(db, { projectId: task.project_id, title: data.title || `${task.title} copy`, description: task.description, columnId: data.columnId || task.column_id, priority: task.priority, assigneeUid: data.assigneeUid || "", assigneeEmail: data.assigneeEmail || "", startAt: task.start_at, dueAt: task.due_at, milestoneId: task.milestone_id, sourceDomain: task.source_domain, sourceType: task.source_type, sourceId: task.source_id, sourceAction: task.source_action }, actor, access);
   if (result.success) {
     const labels = await db.prepare("SELECT label_id FROM project_task_labels WHERE task_id=?").bind(task.id).all();
     for (const label of labels.results || []) await db.prepare("INSERT OR IGNORE INTO project_task_labels (task_id,label_id) VALUES (?,?)").bind(result.task.id, label.label_id).run();

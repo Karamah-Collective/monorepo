@@ -121,12 +121,26 @@ export function initWishlist() {
 }
 
 // ─── Open / Close ─────────────────────────────────────────────────────────────
+const WISH_SKELETON_COUNT = 4;
+
+function _wishSkeletonHTML() {
+  return Array.from({ length: WISH_SKELETON_COUNT }, (_, index) =>
+    `<div class="wish-card wish-card--skeleton" style="--i:${index}" aria-hidden="true"><span class="skel-bone"></span><span class="skel-bone"></span><span class="skel-bone"></span></div>`
+  ).join("");
+}
+
+function _showWishSkeleton() {
+  if (!_list) return;
+  _list.setAttribute("aria-busy", "true");
+  _list.innerHTML = _wishSkeletonHTML();
+}
+
 function _open() {
   _overlay.classList.remove("hide");
   if (_preloaded) {
     _render();
   } else if (_preloadPromise) {
-    _list.innerHTML = `<div class="wish-loading">Loading wishes…</div>`;
+    _showWishSkeleton();
     _preloadPromise.then(() => _render());
   } else {
     _fetchWishes();
@@ -215,7 +229,7 @@ async function _fetchWishes() {
     return;
   }
   _animateWishCard(() => {
-    _list.innerHTML = `<div class="wish-loading">Loading wishes…</div>`;
+    _showWishSkeleton();
   });
   try {
     const wishes = await _fetchWishesApi();
@@ -232,6 +246,7 @@ async function _fetchWishes() {
 
 // ─── Render ───────────────────────────────────────────────────────────────────
 function _render() {
+  _list?.setAttribute("aria-busy", "false");
   const voted = _getVoted();
 
   if (!_wishes.length) {

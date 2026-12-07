@@ -160,6 +160,12 @@ async function getMySubmittedPlaces(db, emailHash) {
     const entry = { name, type, address, status, submittedAt: row.timestamp || "", rejectReason: status === "rejected" ? row.reject_reason || "" : "", placeId: "" };
     if (status === "live") {
       entry.placeId = row.app_place_id || (await findPlacesIdByFuzzyMatch(db, name, type, row.lat, row.lng));
+      if (entry.placeId) {
+        const { results: edits } = await db.prepare("SELECT changes_summary, timestamp, email_hash FROM edits WHERE place_id = ? AND status = 'yes' ORDER BY timestamp DESC").bind(entry.placeId).all();
+        entry.communityEdits = edits
+          .filter((edit) => edit.email_hash !== emailHash)
+          .map((edit) => ({ changesSummary: edit.changes_summary || "", submittedAt: edit.timestamp || "" }));
+      }
     }
     out.push(entry);
   }
@@ -261,12 +267,13 @@ async function handleNewSubmission(env, data, emailHash) {
   }
 
   await db.prepare(
-    `INSERT INTO new_places (timestamp, name, type, address, tags, maps_link, notes, score, google_name, google_address, lat, lng, place_id, website, enriched_at, status, reject_reason, opening_hours, google_review, google_rating, google_rating_count, phone, email_hash, app_place_id, app_links)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending','',?,?,?,?,?,?,'',?)`
+    `INSERT INTO new_places (timestamp, name, type, address, tags, maps_link, notes, score, google_name, google_address, lat, lng, place_id, website, enriched_at, status, reject_reason, opening_hours, google_review, google_rating, google_rating_count, phone, google_info, email_hash, app_place_id, app_links)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending','',?,?,?,?,?,?,?,'',?)`
   ).bind(
     ts, data.name || "", data.type || "", data.address || "", tags, mapsLink, data.notes || "", (data.score != null ? Number(data.score).toFixed(2) : ""),
     googleName, googleAddress, lat, lng, placeId, website, enrichedAt,
-    storedOpeningHours, googleReview, googleRating, googleRatingCount, phone, emailHash || "", appLinksJson
+    storedOpeningHours, googleReview, googleRating, googleRatingCount, phone,
+    Object.keys(googleInfo).length ? JSON.stringify(googleInfo) : "", emailHash || "", appLinksJson
   ).run();
 
   return { success: true };

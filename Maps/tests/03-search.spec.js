@@ -127,7 +127,8 @@ test.describe("Search — Dropdown Rendering", () => {
     const isHidden = await drop.evaluate((el) => el.classList.contains("hide"));
     expect(isHidden).toBe(false);
     const items = page.locator("#results-list li");
-    await expect(items).toHaveCount(2);
+    expect(await items.count()).toBeGreaterThanOrEqual(2);
+    await expect(page.locator("#results-list li:not(.r-local)")).toHaveCount(2);
   });
 
   test("result items have name and address", async ({ page }) => {
@@ -155,7 +156,7 @@ test.describe("Search — Dropdown Rendering", () => {
     await page.waitForTimeout(200);
     await page.locator("#search-input").fill("Kamppi");
     await page.waitForTimeout(800);
-    await page.locator("#results-list li").first().click();
+    await page.locator("#results-list li:not(.r-local)").first().click();
     await page.waitForTimeout(500);
     await expect(page.locator("#search-card")).toHaveClass(/collapsed/);
   });
@@ -165,7 +166,7 @@ test.describe("Search — Dropdown Rendering", () => {
     await page.waitForTimeout(200);
     await page.locator("#search-input").fill("Kamppi");
     await page.waitForTimeout(800);
-    await page.locator("#results-list li").first().click();
+    await page.locator("#results-list li:not(.r-local)").first().click();
     await page.waitForTimeout(500);
     await expect(page.locator(".search-mk")).toBeVisible();
   });

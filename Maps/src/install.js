@@ -1,4 +1,3 @@
-import { isNative } from "./capacitor-bridge.js";
 import { EVT } from "./events.js";
 import { showActionToast, showToast } from "./utils.js";
 
@@ -51,7 +50,7 @@ function _isIosBrowser() {
 }
 
 async function _isInstalled() {
-  if (_isStandalone() || isNative()) return true;
+  if (_isStandalone()) return true;
   if (typeof navigator.getInstalledRelatedApps === "function") {
     try {
       const apps = await navigator.getInstalledRelatedApps();

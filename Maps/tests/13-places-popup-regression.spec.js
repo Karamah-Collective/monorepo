@@ -7,10 +7,9 @@ async function openPlaces(page) {
 }
 
 /**
- * Return from the place-detail sheet to the places list via its back button.
- * Selecting a place row from the list opens #place-sheet with a shared scrim
- * (like Places/Directions already do), so #places-btn is legitimately
- * unclickable until the place sheet is closed — use its back arrow instead.
+ * Return from the place-detail window to the Places page via its back button.
+ * Selecting a place row keeps the Places page in history while the detail
+ * window sits above it, so the close action restores the page surface.
  */
 async function backToPlaces(page) {
   await page.locator("#place-sheet-close").click();
@@ -150,19 +149,21 @@ test.describe("Places Popup Regression", () => {
     expect(dims.bufferH).toBeGreaterThanOrEqual(Math.round((dims.vh - 8) * dims.dpr));
   });
 
-  test("mobile repeated place selection keeps sheet fully shut", async ({ page, browserName }) => {
+  test("mobile repeated place selection keeps the page surface and map stable", async ({ page, browserName }) => {
     test.skip(browserName === "chromium" && (await page.evaluate(() => window.innerWidth)) > 768, "mobile-only assertion");
     await openPlaces(page);
     await clickDistinctPlaces(page, 6);
 
     const state = await page.evaluate(() => {
       const sheet = document.querySelector("#places-sheet");
+      const detail = document.querySelector("#place-sheet");
       const app = document.querySelector("#app");
       const map = document.querySelector("#map");
       const canvas = document.querySelector("#map canvas");
       const rect = sheet.getBoundingClientRect();
       return {
         shut: sheet.classList.contains("shut"),
+        detailOpen: !detail.classList.contains("shut"),
         top: rect.top,
         height: rect.height,
         vh: window.innerHeight,
@@ -182,8 +183,9 @@ test.describe("Places Popup Regression", () => {
     });
 
     expect(state.shut).toBe(true);
+    expect(state.detailOpen).toBe(true);
     expect(state.visibility).toBe("hidden");
-    expect(state.top).toBeGreaterThanOrEqual(state.vh - Math.min(state.height, 4));
+    expect(state.top).toBe(0);
     expect(state.appW).toBeGreaterThanOrEqual(state.vw - 4);
     expect(state.mapW).toBeGreaterThanOrEqual(state.vw - 4);
     expect(state.canvasW).toBeGreaterThanOrEqual(state.vw - 8);
@@ -205,16 +207,210 @@ test.describe("Places Popup Regression", () => {
       const el = document.querySelector("#place-sheet");
       const inner = document.querySelector("#place-sheet-body .pp-inner");
       const title = document.querySelector("#place-sheet-title");
+      const toolbar = document.querySelector("#place-sheet-toolbar");
       return {
         hidden: el ? el.hidden : true,
         hasInner: !!inner,
         hasTitle: !!(title && title.textContent.trim()),
+        titleInBody: !!title?.closest("#place-sheet-body"),
+        titleRowHasActions: !!title?.closest(".pp-title-row")?.querySelector(".pp-title-actions"),
+        toolbarHasType: !!toolbar?.querySelector(".pp-badge"),
+        toolbarHasActions: !!toolbar?.querySelector(".pp-icon-row .pp-visit-chip, .pp-icon-row .pp-fav-btn"),
+        closeInHeader: !!document.querySelector("#place-sheet .sheet-head #place-sheet-close"),
+        closeButtonLabel: document.querySelector("#place-sheet-close")?.getAttribute("aria-label"),
       };
     });
 
     expect(sheet.hidden).toBe(false);
     expect(sheet.hasInner).toBe(true);
     expect(sheet.hasTitle).toBe(true);
+    expect(sheet.titleInBody).toBe(true);
+    expect(sheet.titleRowHasActions).toBe(true);
+    expect(sheet.toolbarHasType).toBe(true);
+    expect(sheet.toolbarHasActions).toBe(true);
+    expect(sheet.closeInHeader).toBe(true);
+    expect(sheet.closeButtonLabel).toBe("Back to places");
+  });
+
+  test("long place names wrap beside the timeline action", async ({ page }) => {
+    await page.evaluate(async () => {
+      const { openPlaceSheet } = await import("/src/places.js");
+      openPlaceSheet({
+        id: "long-title-test",
+        name: "A deliberately long place name that should wrap onto a second line",
+        type: "restaurant",
+        address: "Testikatu 1, Helsinki",
+        lat: 60.1699,
+        lng: 24.9384,
+        tags: {},
+        hasImages: false,
+      });
+    });
+    await expect(page.locator("#place-sheet-title")).toBeVisible();
+    const title = await page.locator("#place-sheet-title").evaluate((element) => {
+      const styles = getComputedStyle(element);
+      return {
+        whiteSpace: styles.whiteSpace,
+        fontSize: styles.fontSize,
+        fontWeight: styles.fontWeight,
+        height: element.getBoundingClientRect().height,
+        lineHeight: parseFloat(styles.lineHeight),
+        scrollWidth: element.scrollWidth,
+        clientWidth: element.clientWidth,
+        wrapped: element.closest(".pp-title-row")?.classList.contains("pp-title-row--wrapped"),
+        actionAlignSelf: getComputedStyle(element.closest(".pp-title-row")?.querySelector(".pp-title-actions")).alignSelf,
+      };
+    });
+
+    expect(title.whiteSpace).toBe("normal");
+    expect(parseFloat(title.fontSize)).toBeLessThan(20);
+    expect(title.fontWeight).toBe("500");
+    expect(title.height).toBeGreaterThan(title.lineHeight);
+    expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth + 1);
+    expect(title.wrapped).toBe(true);
+    expect(title.actionAlignSelf).toBe("flex-start");
+
+    await page.evaluate(async () => {
+      const { openPlaceSheet } = await import("/src/places.js");
+      openPlaceSheet({
+        id: "short-title-test",
+        name: "Short place",
+        type: "restaurant",
+        address: "Testikatu 1, Helsinki",
+        lat: 60.1699,
+        lng: 24.9384,
+        tags: {},
+        hasImages: false,
+      });
+    });
+    await expect(page.locator("#place-sheet-title")).toHaveText("Short place");
+    const shortTitle = await page.locator("#place-sheet-title").evaluate((element) => ({
+      height: element.getBoundingClientRect().height,
+      lineHeight: parseFloat(getComputedStyle(element).lineHeight),
+      actionAlignSelf: getComputedStyle(element.closest(".pp-title-row")?.querySelector(".pp-title-actions")).alignSelf,
+    }));
+    expect(shortTitle.height).toBeLessThanOrEqual(shortTitle.lineHeight + 1);
+    expect(shortTitle.actionAlignSelf).toBe("center");
+    await expect(page.locator("#place-sheet-body .pp-title-actions")).toBeAttached();
+  });
+
+  test("ordinary location updates do not rebuild map place markers", async ({ page }) => {
+    if (await page.evaluate(() => window.innerWidth > 768)) return;
+
+    await page.locator("#dir-btn").click();
+    await page.waitForSelector(".place-mk-wrap");
+    await page.evaluate(() => document.querySelector(".place-mk-wrap")?.setAttribute("data-test-marker", "keep"));
+
+    await page.evaluate(async () => {
+      const { setCurrentLocationState } = await import("/src/utils.js");
+      setCurrentLocationState({ lat: 60.1699, lng: 24.9384, accuracy: 10 });
+    });
+    await page.waitForTimeout(100);
+
+    await expect(page.locator('.place-mk-wrap[data-test-marker="keep"]')).toHaveCount(1);
+  });
+
+  test("nearby GPS fixes do not rebuild map place markers until movement is material", async ({ page }) => {
+    if (await page.evaluate(() => window.innerWidth > 768)) return;
+
+    await page.locator("#dir-btn").click();
+    await page.evaluate(async () => {
+      const { setCurrentLocationState } = await import("/src/utils.js");
+      setCurrentLocationState({ lat: 60.1699, lng: 24.9384, accuracy: 10, source: "sim" });
+    });
+    const nearby = page.locator("#map-filter-chips [data-map-nearby]");
+    await expect(nearby).not.toHaveClass(/is-hidden/);
+    await nearby.click();
+    await page.waitForSelector(".place-mk-wrap");
+    await page.evaluate(() => document.querySelector(".place-mk-wrap")?.setAttribute("data-test-marker", "keep"));
+
+    await page.evaluate(async () => {
+      const { setCurrentLocationState } = await import("/src/utils.js");
+      for (let i = 0; i < 5; i++) {
+        setCurrentLocationState({ lat: 60.1699 + (i % 2) * 0.0002, lng: 24.9384, accuracy: 10, source: "sim" });
+      }
+      window.dispatchEvent(new CustomEvent("hf:saved-synced"));
+    });
+    await page.waitForTimeout(150);
+
+    await expect(page.locator('.place-mk-wrap[data-test-marker="keep"]')).toHaveCount(1);
+  });
+
+  test("rating summary scrolls to reviews inside the place sheet", async ({ page }) => {
+    await page.evaluate(async () => {
+      const { hydrateReviews } = await import("/src/reviews.js");
+      const { openPlaceSheet } = await import("/src/places.js");
+      hydrateReviews({
+        "inline-review-test": {
+          avg: 5,
+          count: 1,
+          items: [{ id: "review-1", rating: 5, text: "This review stays in the place sheet.", timestamp: new Date().toISOString(), source: "google" }],
+        },
+      });
+      openPlaceSheet({
+        id: "inline-review-test", name: "Inline review test", type: "restaurant",
+        address: "Testikatu 1, Helsinki", lat: 60.1699, lng: 24.9384, tags: {}, hasImages: false,
+      });
+    });
+
+    if (await page.evaluate(() => window.innerWidth > 768)) {
+      await page.locator("#place-sheet-body .pp-rating").click();
+      await expect(page.locator("#reviews-overlay")).not.toHaveClass(/hide/);
+      await expect(page.locator("#reviews-overlay .rv-review-text")).toHaveText("This review stays in the place sheet.");
+      return;
+    }
+
+    const summary = page.locator("#place-sheet-body .pp-reviews-detail .rv-summary");
+    await expect(summary.locator(".rv-summary-overview")).toBeVisible();
+    await expect(summary.locator(".rv-summary-facts .rv-avg-stars")).toBeVisible();
+    await expect(summary.locator(".rv-review-count")).toHaveText("1");
+    await expect(summary.locator(".rv-review-count")).toHaveClass(/pp-media-count/);
+    await expect(summary.locator(".rv-dist-segment-bar")).toHaveAttribute("aria-label", "Rating distribution");
+    await expect(summary.locator(".rv-dist-segment--5")).toHaveAttribute("title", "1 5-star rating");
+    await expect(summary.locator(".rv-dist-legend-item")).toHaveCount(5);
+
+    const review = page.locator("#place-sheet-body .pp-reviews-detail .rv-review-text");
+    await expect(review).toHaveText("This review stays in the place sheet.");
+    await page.locator("#place-sheet-body .pp-rating").click();
+    await expect(page.locator("#reviews-overlay")).toHaveClass(/hide/);
+    await expect(page.locator("#place-sheet-body .pp-reviews-detail")).toBeInViewport();
+  });
+
+  test("actions use timeline pills and signed-out review returns to the same place after Profile login", async ({ page }) => {
+    const place = await page.evaluate(async () => {
+      const mod = await import("/src/places.js");
+      const place = mod.placesData[0];
+      mod.openPlaceSheet(place);
+      return { id: String(place.id), name: place.name };
+    });
+
+    if (await page.evaluate(() => window.innerWidth > 768)) {
+      await expect(page.locator("#place-sheet-body .pp-events .pp-ev-add-btn")).toHaveCount(1);
+      await expect(page.locator("#place-sheet-body .pp-events .pp-section-action")).toHaveCount(0);
+      await expect(page.locator("#place-sheet-body .pp-reviews-detail")).toHaveCount(0);
+      await page.locator("#place-sheet-body .pp-rating").click();
+      await expect(page.locator("#reviews-overlay")).not.toHaveClass(/hide/);
+      return;
+    }
+
+    const eventAction = page.locator("#place-sheet-body .pp-events .pp-section-action");
+    const reviewAction = page.locator("#place-sheet-body .pp-reviews-detail .pp-section-action");
+    await expect(eventAction).toHaveText("Add event");
+    await expect(reviewAction).toHaveText("Add review");
+    await expect(eventAction).toHaveClass(/pp-timeline-pill/);
+    await expect(reviewAction).toHaveClass(/pp-timeline-pill/);
+
+    const pageScrollTop = await page.evaluate(() => window.scrollY);
+    await reviewAction.click();
+    await expect(page.locator("#toast-stack .snack-label")).toContainText("Sign in to add a review");
+    await expect(page.locator("#phone-profile-auth")).toBeVisible();
+    await page.locator("#menu-google-signin").click();
+    await expect(page.locator("#place-sheet-body .pp-reviews-detail .rv-form")).toBeVisible();
+    await expect(page.locator("#place-sheet-body .pp-reviews-detail .rv-text-input")).toBeFocused();
+    await expect(page.locator("#place-sheet-body .pp-reviews-detail .rv-text-input")).toBeInViewport();
+    await expect(page.locator("#place-sheet-title")).toHaveText(place.name);
+    await expect(page.locator("#reviews-overlay")).toHaveClass(/hide/);
+    expect(await page.evaluate(() => window.scrollY)).toBe(pageScrollTop);
   });
 
   test("place detail sheet close button returns to places list at same scroll position", async ({ page }) => {
@@ -233,6 +429,108 @@ test.describe("Places Popup Regression", () => {
 
     const scrollAfter = await scrollEl.evaluate((el) => el.scrollTop);
     expect(scrollAfter).toBe(scrollBefore);
+  });
+
+  test("phone place and event detail windows open at the top with interactive 21:9 maps", async ({ page, browserName }) => {
+    test.skip(browserName === "chromium" && (await page.evaluate(() => window.innerWidth)) > 768, "mobile-only assertion");
+
+    await page.evaluate(async () => {
+      const { openPlaceSheet } = await import("/src/places.js");
+      openPlaceSheet({
+        id: "detail-map-first", name: "First detail map", type: "restaurant",
+        address: "Testikatu 1, Helsinki", lat: 60.1699, lng: 24.9384, tags: {},
+      });
+    });
+    await expect(page.locator("#place-sheet-body .detail-location-map .maplibregl-canvas")).toBeVisible();
+    await expect(page.locator("#place-sheet-close")).toHaveAttribute("aria-label", "Back to map");
+    await page.locator("#place-sheet-body").evaluate((body) => { body.scrollTop = 180; });
+    await page.locator("#place-sheet-close").click();
+    await page.waitForTimeout(450);
+
+    await page.evaluate(async () => {
+      const { openPlaceSheet } = await import("/src/places.js");
+      openPlaceSheet({
+        id: "detail-map-second", name: "Second detail map", type: "restaurant",
+        address: "Testikatu 2, Helsinki", lat: 60.17, lng: 24.94, tags: {},
+      });
+    });
+    const placeState = await page.locator("#place-sheet-body").evaluate((body) => {
+      const map = body.querySelector(".detail-location-map");
+      const rect = map.getBoundingClientRect();
+      return {
+        scrollTop: body.scrollTop,
+        ratio: rect.width / rect.height,
+        interactive: !!map.querySelector(".maplibregl-canvas-container.maplibregl-interactive"),
+        controls: map.querySelectorAll(".maplibregl-ctrl").length,
+      };
+    });
+    expect(placeState.scrollTop).toBe(0);
+    expect(placeState.ratio).toBeCloseTo(21 / 9, 1);
+    expect(placeState.interactive).toBe(true);
+    expect(placeState.controls).toBe(0);
+
+    if (browserName === "chromium") {
+      await page.waitForTimeout(1000);
+      const mapBox = await page.locator("#place-sheet-body .detail-location-map").boundingBox();
+      expect(mapBox).not.toBeNull();
+      await page.mouse.move(mapBox.x + mapBox.width / 2 - 40, mapBox.y + mapBox.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(mapBox.x + mapBox.width + 240, mapBox.y + mapBox.height / 2, { steps: 12 });
+      await page.mouse.up();
+      const markerState = await page.locator("#place-sheet-body .detail-location-map").evaluate((map) => {
+        const mapRect = map.getBoundingClientRect();
+        const markerRect = map.querySelector(".pf-timeline-map-marker").getBoundingClientRect();
+        return {
+          markerCenterX: markerRect.left + markerRect.width / 2,
+          markerCenterY: markerRect.top + markerRect.height / 2,
+          minX: mapRect.left + 20,
+          maxX: mapRect.right - 20,
+          minY: mapRect.top + 20,
+          maxY: mapRect.bottom - 20,
+        };
+      });
+      expect(markerState.markerCenterX).toBeGreaterThanOrEqual(markerState.minX - 1);
+      expect(markerState.markerCenterX).toBeLessThanOrEqual(markerState.maxX + 1);
+      expect(markerState.markerCenterY).toBeGreaterThanOrEqual(markerState.minY - 1);
+      expect(markerState.markerCenterY).toBeLessThanOrEqual(markerState.maxY + 1);
+    }
+
+    await page.locator("#place-sheet-close").click();
+    await page.waitForTimeout(450);
+    await page.evaluate(async () => {
+      const { openEventDetail } = await import("/src/places.js");
+      openEventDetail({
+        id: "detail-event-first", title: "First detail event", date: "2099-10-21",
+        time: "18:30", placeId: "", lat: 60.1699, lng: 24.9384, locationName: "Test venue",
+      });
+    });
+    await expect(page.locator("#event-detail-body .detail-location-map .maplibregl-canvas")).toBeVisible();
+    await expect(page.locator("#event-detail-close")).toHaveAttribute("aria-label", "Back to map");
+    await page.locator("#event-detail-body").evaluate((body) => { body.scrollTop = 180; });
+    await page.locator("#event-detail-close").click();
+    await page.waitForTimeout(450);
+
+    await page.evaluate(async () => {
+      const { openEventDetail } = await import("/src/places.js");
+      openEventDetail({
+        id: "detail-event-second", title: "Second detail event", date: "2099-10-22",
+        time: "19:00", placeId: "", lat: 60.17, lng: 24.94, locationName: "Second venue",
+      });
+    });
+    const eventState = await page.locator("#event-detail-body").evaluate((body) => {
+      const map = body.querySelector(".detail-location-map");
+      const rect = map.getBoundingClientRect();
+      return {
+        scrollTop: body.scrollTop,
+        ratio: rect.width / rect.height,
+        interactive: !!map.querySelector(".maplibregl-canvas-container.maplibregl-interactive"),
+        controls: map.querySelectorAll(".maplibregl-ctrl").length,
+      };
+    });
+    expect(eventState.scrollTop).toBe(0);
+    expect(eventState.ratio).toBeCloseTo(21 / 9, 1);
+    expect(eventState.interactive).toBe(true);
+    expect(eventState.controls).toBe(0);
   });
 });
 
@@ -264,9 +562,44 @@ test.describe("Place Detail Sheet — Google enrichment fields", () => {
       });
     });
     await expect(page.locator(".pp-status-banner--warn")).toContainText("Temporarily closed");
-    await expect(page.locator(".pp-contact-link[href^='tel:']")).toContainText("+358 40 1234567");
+    await expect(page.locator(".pp-contact-link[href^='tel:']")).toContainText("Call");
     await expect(page.locator(".pp-contact-link[href='https://example.com']")).toContainText("Website");
     await expect(page.locator(".pp-contact-link[href='https://maps.google.com/?cid=12345']")).toContainText("Google Maps");
+    const contactLayout = await page.locator("#place-sheet-body .pp-contact").evaluate((contact) => {
+      const row = contact.parentElement;
+      const reviews = row.querySelector(".pp-reviews");
+      const rating = reviews.querySelector(".pp-rating");
+      return {
+        labels: [...contact.querySelectorAll(".pp-contact-link")].map((link) => link.getAttribute("aria-label")),
+        contactIcons: contact.querySelectorAll(".pp-contact-link svg").length,
+        textDisplays: [...contact.querySelectorAll(".pp-contact-label")].map((span) => getComputedStyle(span).display),
+        contactBackground: getComputedStyle(contact).backgroundColor,
+        contactBorder: getComputedStyle(contact).borderTopStyle,
+        ratingBackground: getComputedStyle(rating).backgroundColor,
+        ratingText: rating.querySelector(".pp-rating-empty-text")?.textContent,
+        contactWidth: contact.getBoundingClientRect().width,
+        reviewsBesideContact: row.classList.contains("pp-meta-row") && row === reviews.parentElement,
+        divider: getComputedStyle(row).borderBottomStyle,
+        reviewsDivider: getComputedStyle(reviews).borderTopStyle,
+        contactLeft: contact.getBoundingClientRect().left,
+        rowLeft: row.getBoundingClientRect().left,
+        ratingRight: rating.getBoundingClientRect().right,
+        rowRight: row.getBoundingClientRect().right,
+      };
+    });
+    expect(contactLayout.labels).toEqual(["Call", "Website", "Google Maps"]);
+    expect(contactLayout.contactIcons).toBe(0);
+    expect(contactLayout.textDisplays).toEqual(["block", "block", "block"]);
+    expect(contactLayout.contactBackground).toBe("rgba(0, 0, 0, 0)");
+    expect(contactLayout.contactBorder).toBe("none");
+    expect(contactLayout.ratingBackground).toBe("rgba(0, 0, 0, 0)");
+    expect(contactLayout.ratingText).toBe("No reviews yet");
+    expect(contactLayout.contactWidth).toBeGreaterThan(200);
+    expect(contactLayout.reviewsBesideContact).toBe(true);
+    expect(contactLayout.divider).toBe("none");
+    expect(contactLayout.reviewsDivider).toBe("solid");
+    expect(contactLayout.contactLeft).toBeCloseTo(contactLayout.rowLeft, 0);
+    expect(contactLayout.ratingRight).toBeCloseTo(contactLayout.rowRight, 0);
     await expect(page.locator(".pp-info-chip")).toContainText([
       "€€", "Wheelchair accessible", "Dine-in", "Takeout", "Delivery", "Reservations", "Curbside pickup", "Vegetarian options",
     ]);

@@ -18,18 +18,29 @@ test.describe("Places Sheet — Open & Close", () => {
     await expect(page.locator("#places-sheet")).not.toHaveClass(/shut/);
   });
 
-  test("places sheet closes on close button", async ({ page }) => {
+  test("places page returns through phone navigation and closes on desktop", async ({ page }) => {
     await page.locator("#places-btn").click();
     await page.waitForTimeout(600);
+    if (await page.evaluate(() => window.innerWidth <= 768)) {
+      await page.locator("#home-btn").click();
+      await expect(page.locator("body")).toHaveAttribute("data-phone-page", "home");
+      return;
+    }
     await page.locator("#places-close").click();
     await page.waitForTimeout(600);
     await expect(page.locator("#places-sheet")).toHaveClass(/shut/);
   });
 
-  test("places sheet toggles on repeated tab clicks", async ({ page }) => {
+  test("Places stays a page when the navigation item is clicked repeatedly", async ({ page }) => {
     await page.locator("#places-btn").click();
     await page.waitForTimeout(600);
     await expect(page.locator("#places-sheet")).not.toHaveClass(/shut/);
+    if (await page.evaluate(() => window.innerWidth <= 768)) {
+      await page.locator("#places-btn").dispatchEvent("click");
+      await expect(page.locator("body")).toHaveAttribute("data-phone-page", "places");
+      await expect(page.locator("#places-sheet")).not.toHaveClass(/shut/);
+      return;
+    }
     // Force-click bypasses scrim that covers tab bar when sheet is open
     await page.locator("#places-btn").click({ force: true });
     await page.waitForTimeout(600);
@@ -50,11 +61,11 @@ test.describe("Places List — Content", () => {
     expect(count).toBeGreaterThan(0);
   });
 
-  test("place cards have name, address, and tags summary", async ({ page }) => {
+  test("place cards have name, address, and a visible tags summary", async ({ page }) => {
     const first = page.locator("#places-list .pl-card").first();
     await expect(first.locator(".pl-name")).toBeVisible();
     await expect(first.locator(".pl-addr")).toBeVisible();
-    await expect(first.locator(".pl-tags-summary")).toBeVisible();
+    await expect(first.locator(".pl-tags-summary:visible")).toHaveCount(1);
   });
 
   test("place cards have favourite button", async ({ page }) => {
@@ -146,10 +157,10 @@ test.describe("Places — Type Filtering", () => {
   test("filtered list shows correct type in tags summary", async ({ page }) => {
     await page.locator('.pf-chip[data-type="restaurant"]').click();
     await page.waitForTimeout(300);
-    const summaries = page.locator("#places-list .pl-tags-summary");
+    const summaries = page.locator("#places-list .pl-tags-summary:visible");
     const count = await summaries.count();
     for (let i = 0; i < count; i++) {
-      await expect(summaries.nth(i)).toHaveAttribute("data-type", "Restaurant");
+      await expect(summaries.nth(i)).toHaveAttribute("data-type", /Restaurant|Cafe|Bakery|Dessert|Food Truck|Catering|Takeaway|Buffet/);
     }
   });
 
@@ -185,8 +196,8 @@ test.describe("Places — Tag Filtering", () => {
     await expect(page.locator("#tf-row")).not.toHaveClass(/hide/);
   });
 
-  test("tag filter row is hidden for All filter", async ({ page }) => {
-    await expect(page.locator("#tf-row")).toHaveClass(/hide/);
+  test("tag filter row reflects the available All-place refinements", async ({ page }) => {
+    await expect(page.locator("#tf-row")).not.toHaveClass(/hide/);
   });
 
   test("clicking filter toggle reveals tag chips", async ({ page }) => {
@@ -218,7 +229,7 @@ test.describe("Places — Tag Filtering", () => {
     await page.locator("#tf-toggle").click();
     await page.waitForTimeout(200);
     await expect(page.locator("#tf-count")).toHaveClass(/hide/);
-    await page.locator("#tag-filter-chips .tf-chip").first().click();
+    await page.locator("#tag-filter-chips [data-tag]").first().click();
     await page.waitForTimeout(200);
     await expect(page.locator("#tf-count")).not.toHaveClass(/hide/);
     await expect(page.locator("#tf-count")).toContainText("1");
@@ -291,15 +302,15 @@ test.describe("Places — Place Detail Sheet", () => {
     const body = page.locator("#place-sheet-body");
     await expect(page.locator("#place-sheet-title")).not.toBeEmpty();
     await expect(body.locator(".pp-addr")).toBeVisible();
-    await expect(body.locator(".pp-dir-btn")).toBeVisible();
-    await expect(body.locator(".pp-share-btn")).toBeVisible();
-    await expect(body.locator(".pp-fav-btn")).toBeVisible();
+    await expect(page.locator("#place-sheet-actions .pp-dir-btn")).toBeVisible();
+    await expect(page.locator("#place-sheet-actions .pp-share-btn")).toBeVisible();
+    await expect(page.locator("#place-sheet-toolbar .pp-fav-btn")).toBeVisible();
   });
 
   test("place sheet has edit button", async ({ page }) => {
     await page.locator(".place-mk-wrap").first().dispatchEvent('click');
     await page.waitForTimeout(800);
-    await expect(page.locator("#place-sheet-body .pp-edit-btn")).toBeVisible();
+    await expect(page.locator("#place-sheet-actions .pp-edit-btn")).toBeVisible();
   });
 
   test("clicking a place card in list opens its sheet", async ({ page }) => {
@@ -314,7 +325,7 @@ test.describe("Places — Place Detail Sheet", () => {
     await page.evaluate(() => localStorage.removeItem("hf_favs"));
     await page.locator(".place-mk-wrap").first().dispatchEvent('click');
     await page.waitForTimeout(800);
-    const favBtn = page.locator("#place-sheet-body .pp-fav-btn");
+    const favBtn = page.locator("#place-sheet-toolbar .pp-fav-btn");
     await expect(favBtn).not.toHaveClass(/active/);
     await favBtn.click();
     await page.waitForTimeout(200);
@@ -326,7 +337,7 @@ test.describe("Places — Place Detail Sheet", () => {
     await page.evaluate(() => localStorage.removeItem("hf_visited"));
     await page.locator(".place-mk-wrap").first().dispatchEvent("click");
     await page.waitForTimeout(800);
-    const visitBtn = page.locator("#place-sheet-body .pp-visit-chip");
+    const visitBtn = page.locator("#place-sheet-toolbar .pp-visit-chip");
     await visitBtn.click();
     await page.waitForTimeout(200);
     await expect(page.locator("#toast-stack .snack-label").last()).toHaveText("Marked as visited");

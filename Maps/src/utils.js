@@ -1,5 +1,4 @@
-import { _CRYPTO_KEY } from "./config.js";
-import { isNative } from "./capacitor-bridge.js";
+import { _CRYPTO_KEY, DIGITRANSIT_REV_URL, DT_API_KEY, NOMINATIM_REV } from "./config.js";
 import { map } from "./map-init.js";
 import { EVT } from "./events.js";
 
@@ -193,13 +192,19 @@ export function getCurrentLocationState() {
   return { ..._currentLocationState };
 }
 
-export function setCurrentLocationState({ lat, lng, accuracy, active = true, source = null } = {}) {
+export function setCurrentLocationState({ lat, lng, accuracy, active = true, source = null, speed = null, heading = null, timestamp = null } = {}) {
   const accuracyNum = Number(accuracy);
+  const speedNum = Number(speed);
+  const headingNum = Number(heading);
+  const timestampNum = Number(timestamp);
   const next = {
     active: !!active && Number.isFinite(Number(lat)) && Number.isFinite(Number(lng)),
     lat: Number.isFinite(Number(lat)) ? Number(lat) : null,
     lng: Number.isFinite(Number(lng)) ? Number(lng) : null,
     accuracy: Number.isFinite(accuracyNum) ? accuracyNum : null,
+    speed: Number.isFinite(speedNum) ? speedNum : null,
+    heading: Number.isFinite(headingNum) ? headingNum : null,
+    timestamp: Number.isFinite(timestampNum) ? timestampNum : null,
     source: active && source === "sim" ? "sim" : null,
   };
   _currentLocationState = next;
@@ -639,7 +644,7 @@ const TOAST_COLLAPSE_DURATION_MS = 300;
  * @param {string} icon - Key from the shared toast icon registry
  * @param {string|null} sub - Optional supporting copy
  * @param {() => void|Promise<void>} onAction - Action invoked once on click
- * @param {{onClose?: () => void, onAutoDismiss?: () => void, closeLabel?: string}} [options]
+ * @param {{onClose?: () => void, onAutoDismiss?: () => void, closeLabel?: string, persistent?: boolean}} [options]
  *   Optional callbacks that distinguish explicit close from timeout expiry
  * @returns {void}
  */
@@ -696,7 +701,7 @@ export function showActionToast(label, icon, sub, onAction, options = {}) {
   void slot.offsetHeight;
   slot.classList.add("toast-slot-show");
   toast.classList.add("share-toast-show");
-  timeoutId = setTimeout(() => dismiss("auto"), ACTION_TOAST_DURATION_MS);
+  if (!options.persistent) timeoutId = setTimeout(() => dismiss("auto"), ACTION_TOAST_DURATION_MS);
 }
 
 let _activeConfirmCleanup = null; // the open dialog's own finish() fn, if any
@@ -860,6 +865,24 @@ export async function getVisitorGeo() {
     .then((res) => (res.ok ? res.json() : {}))
     .catch(() => ({}));
   return _visitorGeoPromise;
+}
+
+/** Resolve the city for a granted device position without storing the coordinates. */
+export async function reverseGeocodeCity(lat, lng) {
+  try {
+    const res = await fetch(`${DIGITRANSIT_REV_URL}?point.lat=${lat}&point.lon=${lng}&size=1&lang=en`, {
+      headers: DT_API_KEY ? { "digitransit-subscription-key": DT_API_KEY } : {},
+      signal: AbortSignal.timeout(5000),
+    });
+    const city = (await res.json())?.features?.[0]?.properties?.locality;
+    if (res.ok && city) return String(city).trim();
+  } catch {}
+  try {
+    const res = await fetch(`${NOMINATIM_REV}&lat=${lat}&lon=${lng}`, { headers: { "Accept-Language": "en" } });
+    const address = (await res.json())?.address;
+    return String(address?.city || address?.town || address?.village || address?.municipality || "").trim();
+  } catch {}
+  return "";
 }
 // --- Badge achievement notice (shown when a signed-in user crosses a new
 // badge tier/level — see account-profile.js's computeBadges()/
@@ -1255,12 +1278,14 @@ export function animateSheetHeight(sheet, changeFn, { force = false } = {}) {
  * Attach mobile drag/snap behavior to a bottom sheet.
  * @param {HTMLElement} sheet - Sheet element with drag/header handles.
  * @param {function(): void} closeFn - Close callback used by dismiss gestures.
- * @param {{contentBoundedExpansion?: boolean, maxHeightRatio?: number}} [options={}] - Optional content-aware expansion cap.
+ * @param {{contentBoundedExpansion?: boolean, maxHeightRatio?: number, fixedFullScreen?: boolean, discreteContentSnaps?: boolean}} [options={}] - Optional sheet sizing behavior.
  * @returns {object} Sheet open, close, measurement, and cleanup controller.
  */
 export function initSheetDrag(sheet, closeFn, {
   contentBoundedExpansion = false,
   maxHeightRatio = 1,
+  fixedFullScreen = false,
+  discreteContentSnaps = false,
 } = {}) {
   const isMobile = () => window.innerWidth <= 768;
   const SHEET_STATE_OPENING = "opening";
@@ -1271,6 +1296,7 @@ export function initSheetDrag(sheet, closeFn, {
   const DISMISS_HEIGHT_RATIO = 0.25;
   const FULL_SNAP_RATIO = 0.76;
   const SNAP_DEDUP_TOLERANCE = 1;
+  const NEAR_QUARTER_CONTENT_TOLERANCE = DISMISS_HEIGHT_RATIO / 2;
   let startY = 0, startH = 0, dragging = false;
   let cached = null;                               // snap-mode cache (survives tab switches)
 
@@ -1292,6 +1318,31 @@ export function initSheetDrag(sheet, closeFn, {
   function freshCalc() {
     const vh = window.innerHeight;
     const ch = contentHeight();
+    if (discreteContentSnaps) {
+      const natural = Math.min(ch, vh);
+      const naturalRatio = natural / vh;
+      // A near-quarter cap is useful as the final stop, but a larger gap
+      // keeps the lower quarter stop (for example, 90% content stays at 75%).
+      const nearQuarterMax = naturalRatio > THREE_QUARTER_HEIGHT_RATIO
+        && naturalRatio < 1
+        && naturalRatio - THREE_QUARTER_HEIGHT_RATIO <= NEAR_QUARTER_CONTENT_TOLERANCE;
+      const hasContentMax = naturalRatio > DISMISS_HEIGHT_RATIO && naturalRatio < 1
+        && (naturalRatio <= THREE_QUARTER_HEIGHT_RATIO || nearQuarterMax);
+      const maxSnapRatio = naturalRatio >= 1 - SNAP_DEDUP_TOLERANCE / vh
+        ? 1
+        : hasContentMax
+          ? naturalRatio
+          : Math.min(
+            THREE_QUARTER_HEIGHT_RATIO,
+            Math.floor(naturalRatio / DISMISS_HEIGHT_RATIO) * DISMISS_HEIGHT_RATIO,
+          );
+      const maxSnap = maxSnapRatio > 0 ? vh * maxSnapRatio : natural;
+      return {
+        mode: hasContentMax ? "discrete-content-max" : "discrete",
+        initial: Math.min(vh * THREE_QUARTER_HEIGHT_RATIO, natural),
+        cap: maxSnap,
+      };
+    }
     if (contentBoundedExpansion) {
       const cap = Math.min(ch, vh * maxHeightRatio);
       const r = cap / vh;
@@ -1309,6 +1360,32 @@ export function initSheetDrag(sheet, closeFn, {
   function snapTarget(currentH, mode, cap) {
     const vh = window.innerHeight;
     const r  = currentH / vh;
+
+    if (discreteContentSnaps) {
+      if (r < DISMISS_HEIGHT_RATIO) return 0;
+      const candidates = [
+        vh * DISMISS_HEIGHT_RATIO,
+        vh * HALF_HEIGHT_RATIO,
+        vh * THREE_QUARTER_HEIGHT_RATIO,
+        vh,
+      ].filter((height, index, stops) => (
+        height <= cap + SNAP_DEDUP_TOLERANCE
+        && stops.findIndex((stop) => Math.abs(stop - height) <= SNAP_DEDUP_TOLERANCE) === index
+      ));
+      if (mode === "discrete-content-max" && cap > vh * DISMISS_HEIGHT_RATIO && cap < vh - SNAP_DEDUP_TOLERANCE) {
+        candidates.push(cap);
+      }
+      if (mode === "discrete-content-max" && cap > vh * THREE_QUARTER_HEIGHT_RATIO) {
+        const quarterIndex = candidates.findIndex((height) => (
+          Math.abs(height - vh * THREE_QUARTER_HEIGHT_RATIO) <= SNAP_DEDUP_TOLERANCE
+        ));
+        if (quarterIndex >= 0) candidates.splice(quarterIndex, 1);
+      }
+      if (!candidates.length) return cap;
+      return candidates.reduce((nearest, height) => (
+        Math.abs(height - currentH) < Math.abs(nearest - currentH) ? height : nearest
+      ), candidates[0]);
+    }
 
     if (contentBoundedExpansion) {
       if (r < DISMISS_HEIGHT_RATIO) return 0;
@@ -1414,8 +1491,9 @@ export function initSheetDrag(sheet, closeFn, {
   desktopRO.observe(sheet);
 
   /* ── bind drag handles (start on handle, move/end on document) ── */
-  sheet.querySelectorAll(".sheet-drag, .sheet-head").forEach((handle) => {
+  sheet.querySelectorAll(".sheet-drag, .sheet-head, .overlay-drag, .suggest-head").forEach((handle) => {
     handle.addEventListener("touchstart", (e) => {
+      if (fixedFullScreen && isMobile()) return;
       if (e.target.closest("button, a, [role='button']")) return;
       // preventDefault stops the browser from starting a scroll/pan,
       // replacing the old CSS touch-action:none on .sheet-head.
@@ -1423,6 +1501,7 @@ export function initSheetDrag(sheet, closeFn, {
       onStart(e.touches[0].clientY);
     }, { passive: false });
     handle.addEventListener("mousedown",  (e) => {
+      if (fixedFullScreen && isMobile()) return;
       if (e.target.closest("button, a, [role='button']")) return;
       onStart(e.clientY); e.preventDefault();
     });
@@ -1450,6 +1529,18 @@ export function initSheetDrag(sheet, closeFn, {
         sheet.style.height = "";
         sheet.dataset.sheetState = SHEET_STATE_OPEN;
         prevDesktopH = sheet.offsetHeight; // prime so first RO callback can animate immediately
+        return;
+      }
+      if (fixedFullScreen) {
+        sheet.style.height = "";
+        sheet.classList.add("full", "shut");
+        sheet.dataset.sheetState = SHEET_STATE_OPENING;
+        void sheet.offsetHeight;
+        openRAF = requestAnimationFrame(() => {
+          openRAF = null;
+          sheet.classList.remove("shut");
+          sheet.dataset.sheetState = SHEET_STATE_OPEN;
+        });
         return;
       }
       sheet.classList.remove("full");
@@ -1484,7 +1575,7 @@ export function initSheetDrag(sheet, closeFn, {
      *    4. Restore transition → set target  (smooth CSS animation)
      */
     remeasure({ preserveExpansion = false } = {}) {
-      if (!isMobile() || sheet.classList.contains("shut")) return;
+      if (fixedFullScreen || !isMobile() || sheet.classList.contains("shut")) return;
 
       // 1. Current visual height
       const startH = sheet.offsetHeight;
@@ -1512,7 +1603,9 @@ export function initSheetDrag(sheet, closeFn, {
         ? "full"
         : preserveExpansion && wasExpandedPastContent
           ? Math.min(startH, cached.cap)
-          : contentBoundedExpansion
+          : discreteContentSnaps
+            ? snapTarget(cached.initial, cached.mode, cached.cap)
+            : contentBoundedExpansion
             ? cached.initial
             : snapTarget(cached.initial, cached.mode, cached.cap);
 
@@ -1528,7 +1621,7 @@ export function initSheetDrag(sheet, closeFn, {
     /** Update cached cap (e.g. after a tab switch).
      *  Only updates the drag cap — never changes the current height. */
     softRemeasure() {
-      if (!isMobile() || sheet.classList.contains("shut")) return;
+      if (fixedFullScreen || !isMobile() || sheet.classList.contains("shut")) return;
       const prev = sheet.style.height;
       sheet.style.height = "auto";
       void sheet.offsetHeight;
@@ -1687,19 +1780,6 @@ export function buildShareUrl(place) {
 // ─── Unified share helper ───────────────────────────────────────────────────
 
 export async function shareUrl(fullUrl, title, text) {
-  // Native shell: use @capacitor/share when present. navigator.share is absent
-  // in most WebViews, so this is native-first; the browser keeps its own path.
-  if (isNative() && window.Capacitor?.Plugins?.Share?.share) {
-    try {
-      await window.Capacitor.Plugins.Share.share({ title, text, url: fullUrl });
-      return; // shared — nothing else to do
-    } catch (err) {
-      // Android/iOS reject with "Share canceled" when the user dismisses the
-      // sheet — mirror the web's AbortError silence. Any other share error
-      // falls through to the clipboard path below, same as the browser.
-      if (typeof err?.message === "string" && /cancel/i.test(err.message)) return;
-    }
-  }
   if (navigator.share) {
     try {
       await navigator.share({ title, text, url: fullUrl });
@@ -2011,36 +2091,7 @@ export function decodeCompactPin(token) {
 // – Retries once with low-accuracy fallback on POSITION_UNAVAILABLE / TIMEOUT.
 // Options: { watch: false } for one-shot, { watch: true } returns watchId via onWatch callback.
 export function requestLocation({ watch = false, onPosition, onWatch } = {}) {
-  return new Promise(async (resolve, reject) => {
-    // Capacitor native shell: use the injected Geolocation plugin when present.
-    // One-shot positions route through the plugin; watch mode keeps the
-    // browser path below (clearWatch/tracking are wired to navigator APIs).
-    if (!watch && isNative() && window.Capacitor?.Plugins?.Geolocation?.getCurrentPosition) {
-      try {
-        const pos = await window.Capacitor.Plugins.Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 60000 });
-        if (pos?.coords) {
-          if (onPosition) onPosition(pos);
-          return resolve(pos);
-        }
-      } catch (err) {
-        if (err && err.code === 1) {
-          // Native permission surface: the device permission was denied. The
-          // plan requires a permission-status UI — keep it minimal, a one-line
-          // toast only (no settings screen). Runs ONLY in the native shell.
-          try {
-            const status = await window.Capacitor.Plugins.Geolocation.checkPermissions();
-            if (status?.location === "denied") {
-              showToast("Location permission denied", "error", "Enable location in phone settings");
-            } else if (typeof window.Capacitor.Plugins.Geolocation.requestPermissions === "function") {
-              showToast("Location permission needed", "error", "Enable location to use GPS features");
-            }
-          } catch { /* permission UI is best-effort — never block the flow */ }
-          return reject({ denied: true, message: "Enable it in app settings" });
-        }
-        return reject({ denied: false, message: "Try again in a moment" });
-      }
-    }
-
+  return new Promise((resolve, reject) => {
     if (!navigator.geolocation) {
       return reject({ denied: false, message: "Browser doesn't support location" });
     }
@@ -2115,9 +2166,7 @@ export function requestLocation({ watch = false, onPosition, onWatch } = {}) {
 // Thin pass-throughs so the handful of call sites that need navigator.geolocation's
 // raw surface (background teaser grabs, Compass/Qibla watch feeds, live-locate
 // clearWatch) never touch navigator.geolocation directly. Every navigator.
-// geolocation access is now confined to utils.js, so a Capacitor geolocation
-// branch (Phase 3) can be inserted in exactly one file. Browser behavior is
-// unchanged — these are direct call-throughs.
+// geolocation access is confined to utils.js. These are direct call-throughs.
 
 /**
  * Safari/Chrome 149+ gate for the W3C Geolocation API (guarded so the reference

@@ -20,7 +20,7 @@
  *   That single change causes the browser to install the new SW and wipe the old caches.
  */
 
-const VERSION = '20261007-11'; // Replaced automatically with the deployment commit version by scripts/build.mjs.
+const VERSION = '20261105-01'; // Replaced automatically with the deployment commit version by scripts/build.mjs.
 
 
 const CACHE_SHELL  = `hf-shell-${VERSION}`;
@@ -58,6 +58,9 @@ const SHELL_ASSETS = [
   '/src/search.js',
   '/src/directions.js',
   '/src/navigation.js',
+  '/src/navigation-core.js',
+  '/src/gps-sim.js',
+  '/src/phone-pages.js',
   '/src/prayer.js',
   '/src/icons.js',
   '/src/utils.js',
@@ -70,7 +73,6 @@ const SHELL_ASSETS = [
   '/src/reviews.js',
   '/src/events.js',
   '/src/install.js',
-  '/src/capacitor-bridge.js',
   '/src/auth.js',
   '/src/account-sync.js',
   '/src/account-profile.js',
@@ -89,6 +91,16 @@ const SHELL_ASSETS = [
   '/data/thumbs/default.png',
   '/data/thumbs/satellite.jpg',
   '/data/thumbs/3d.png',
+  '/assets/placeholders/WEBP/Manarah_Spaces_Light_21x9.webp',
+  '/assets/placeholders/WEBP/Manarah_Spaces_Dark_21x9.webp',
+  '/assets/placeholders/WEBP/Manarah_Food_Light_21x9.webp',
+  '/assets/placeholders/WEBP/Manarah_Food_Dark_21x9.webp',
+  '/assets/placeholders/WEBP/Manarah_Services_Light_21x9.webp',
+  '/assets/placeholders/WEBP/Manarah_Services_Dark_21x9.webp',
+  '/assets/placeholders/WEBP/Manarah_Events_Light_21x9.webp',
+  '/assets/placeholders/WEBP/Manarah_Events_Dark_21x9.webp',
+  '/assets/home-backgrounds/Manarah_Home_Light_16x9.webp',
+  '/assets/home-backgrounds/Manarah_Home_Dark_16x9.png',
   // MapLibre GL JS — pinned version, stable URL
   'https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js',
   'https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css',

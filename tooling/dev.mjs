@@ -7,7 +7,7 @@ import { watch } from 'node:fs';
 import path from 'node:path';
 import net from 'node:net';
 import { setupLocalDatabase } from '../Maps/scripts/local-db.mjs';
-import { startBackgroundLocalPreviewSync } from '../Maps_v3/scripts/local-preview-sync.mjs';
+import { startBackgroundLocalPreviewSync } from '../Maps/scripts/local-preview-sync.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const wrangler=path.join(root,'node_modules/wrangler/bin/wrangler.js');
 const localState=path.join(root,'Maps','.wrangler','state');

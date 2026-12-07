@@ -2,9 +2,7 @@
 // Single source of truth: Maps/docs/guide-images/icon.png (the master brand
 // icon: 1024×1024, 8-bit, colorType 2 RGB, non-interlaced). This script decodes
 // it with Node's built-in zlib (PNG chunk parse + inflate + per-row applied
-// de-filter for filter types 0–4) and writes every native raster the Capacitor
-// Android + iOS shells expect, plus the web manifest favicon, into the folders
-// that `cap sync` copies verbatim into the bundles.
+// de-filter for filter types 0–4) and writes the web manifest favicon.
 //
 // Zero hard runtime deps: node:fs / node:path / node:zlib only. Downscales are
 // area-averaged (no nearest-neighbour smear). Alpha is always opaque 255.
@@ -195,97 +193,9 @@ function add(dir, names, w, h) {
   for (const n of names) targets.push({ dir, name: n, w: ww, h: hh, rgba: rr });
 }
 
-// Android launcher (fullbleed square). Capacitor 8 template ships these names;
-// mdpi=48 → density buckets. Nominal px per bucket: mdpi48 hdpi72 xhdpi96
-// xxhdpi144 xxxhdpi192. Cap creates xxxhdpi 192 but Android scales whatever
-// is present; we fill every bucket at its exact nominal px.
-const androidRes = [
-  path.join(MAPS, "android", "app", "src", "main", "res", "mipmap-mdpi"),
-  path.join(MAPS, "android", "app", "src", "main", "res", "mipmap-hdpi"),
-  path.join(MAPS, "android", "app", "src", "main", "res", "mipmap-xhdpi"),
-  path.join(MAPS, "android", "app", "src", "main", "res", "mipmap-xxhdpi"),
-  path.join(MAPS, "android", "app", "src", "main", "res", "mipmap-xxxhdpi"),
-];
-const bucketPx = [48, 72, 96, 144, 192];
-for (let i = 0; i < androidRes.length; i++) {
-  add(androidRes[i], ["ic_launcher.png"], bucketPx[i], bucketPx[i]);
-  add(androidRes[i], ["ic_launcher_round.png"], bucketPx[i], bucketPx[i]);
-}
-
-// iOS universal 1024. iOS renders this single asset at every size.
-add(path.join(MAPS, "ios", "App", "App", "Assets.xcassets", "AppIcon.appiconset"),
-    ["AppIcon-512@2x.png"], 1024, 1024);
-
 // Web manifest favicon (the site already serves /data/icons/favicon.png).
+add(path.join(MAPS, "data", "icons"), ["favicon.png"], 512, 512);
 add(path.join(MAPS, "dist", "data", "icons"), ["favicon.png"], 512, 512);
-
-// ————— adaptive-icon foreground (Android 8+ API 26+) —————
-// Foreground layer: the same fullbleed icon, but the 108dp canvas only shows
-// the glyph inside the 66dp safe zone; everything outside is cropped by the
-// OS mask, so we pre-crop here. Pixel size per bucket matches the legacy
-// ic_launcher buckets so AAPT scales it by density.
-function cropToSafe(img, size) {
-  // Android adaptive-icon geometry: the launcher places the foreground artwork
-  // on a 108dp canvas, and the OS mask keeps only the centered 66dp safe zone —
-  // a circle of diameter 66dp. The input img is a fullbleed size×size downscale
-  // of the master. To show the FULL icon (not a zoomed crop of it), the whole
-  // image is scaled down to fit inside the safe circle: art occupies the central
-  // 61% of the launcher, transparent outside the circle (nothing clips).
-  const content = Math.max(1, Math.round(size * 66 / 108)); // circle diameter px
-  const R = content / 2;
-  const scaled = downscale(img, size, size, content, content);
-  const out = Buffer.alloc(size * size * 4);
-  const offset = (size - content) / 2; // center the content square
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const di = (y * size + x) * 4;
-      const dx = x - size / 2 + 0.5, dy = y - size / 2 + 0.5;
-      if (dx * dx + dy * dy > R * R) continue; // outside circle → transparent
-      const sx = Math.round(x - offset), sy = Math.round(y - offset);
-      if (sx < 0 || sy < 0 || sx >= content || sy >= content) continue;
-      const si = (sy * content + sx) * 4;
-      out[di] = scaled[si]; out[di + 1] = scaled[si + 1];
-      out[di + 2] = scaled[si + 2]; out[di + 3] = 255;
-    }
-  }
-  return out;
-}
-for (let i = 0; i < androidRes.length; i++) {
-  const size = bucketPx[i];
-  const inverse = cropToSafe(downscale(rgba, width, width, size, size), size);
-  targets.push({ dir: androidRes[i], name: "ic_launcher_foreground.png", w: size, h: size, rgba: inverse });
-}
-
-// ————— adaptive-icon background color —————
-// Android 8+ renders the launcher icon as: background (solid color layer) +
-// foreground (glyph layer above). The master icon is a full-bleed square logo,
-// so the natural background is the master's dominant edge color. Sample the
-// 8 edge pixel-rows/columns of the source and pick the most frequent (mode) RGB.
-function hexColor(r, g, b) {
-  return "#" + [r, g, b].map(c => c.toString(16).padStart(2, "0")).join("").toUpperCase();
-}
-const edge = new Map();
-for (let x = 0; x < width; x++) {
-  for (const e of [0, width - 1]) {
-    const si = (e * width + x) * 4;
-    const key = `${rgba[si]},${rgba[si + 1]},${rgba[si + 2]}`;
-    edge.set(key, (edge.get(key) || 0) + 1);
-  }
-}
-for (let y = 0; y < width; y++) {
-  for (const e of [0, width - 1]) {
-    const si = (y * width + e) * 4;
-    const key = `${rgba[si]},${rgba[si + 1]},${rgba[si + 2]}`;
-    edge.set(key, (edge.get(key) || 0) + 1);
-  }
-}
-let bgKey = [...edge.entries()].sort((a, b) => b[1] - a[1])[0][0];
-const [br, bg, bb] = bgKey.split(",").map(Number);
-const bgColor = hexColor(br, bg, bb);
-console.log(`Adaptive background color: ${bgColor} (dominant edge)`);
-const bgFile = path.join(MAPS, "android", "app", "src", "main", "res", "values", "ic_launcher_background.xml");
-await fs.writeFile(bgFile, `<?xml version="1.0" encoding="utf-8"?>\n<resources><color name="ic_launcher_background">${bgColor}</color></resources>\n`);
-console.log(`✓ ${bgFile}`);
 
 // ——— write ———
 for (const t of targets) {
@@ -293,4 +203,4 @@ for (const t of targets) {
   await fs.writeFile(path.join(t.dir, t.name), pngEncode(t.w, t.h, t.rgba));
   console.log(`✓ ${path.join(t.dir, t.name)}  (${t.w}x${t.h})`);
 }
-console.log(`\nWrote ${targets.length} icons. Run \`npx cap sync\` to copy them into the bundles.`);
+console.log(`\nWrote ${targets.length} icons.`);

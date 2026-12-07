@@ -13,6 +13,8 @@ const VIEWER_ZOOM_ANIMATION_MS = 180;
 
 const _fullManifestPromises = new Map();
 const _communityManifestPromises = new Map();
+const _googlePreviewPromises = new Map();
+let _staticMapsLinks;
 
 let _viewer = null;
 let _viewerImage = null;
@@ -92,6 +94,61 @@ function _safeMediaUrl(value) {
   } catch { return ""; }
 }
 
+async function _getMapsUrl(place) {
+  if (place.mapsUrl) return place.mapsUrl;
+  _staticMapsLinks ||= fetch("/data/places.json")
+    .then((response) => response.ok ? response.json() : [])
+    .then((places) => new Map((Array.isArray(places) ? places : []).map((item) => [String(item.id), item.mapsUrl || ""])))
+    .catch(() => new Map());
+  return (await _staticMapsLinks).get(String(place.id)) || "";
+}
+
+async function _loadStoredGallery(place) {
+  const placeId = String(place?.id || "");
+  if (!/^[a-z0-9]{6}$/i.test(placeId)) return [];
+  try {
+    const response = await fetch(`/api/place-gallery?id=${encodeURIComponent(placeId)}`, {
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!response.ok) return [];
+    const { photos = [] } = await response.json();
+    return photos
+      .map((photo) => {
+        const src = _safeMediaUrl(photo.src);
+        return src ? { src, source: "google", sourceUrl: photo.sourceUrl || "" } : null;
+      })
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+async function _loadGoogleLinkPreview(place, mapsUrl) {
+  try {
+    if (!mapsUrl && !/^[a-z0-9]{6}$/i.test(String(place.id || ""))) return null;
+    const response = await fetch("/api/places?action=previews", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ links: [{ id: String(place.id), url: mapsUrl }] }),
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!response.ok) return null;
+    const { previews = {} } = await response.json();
+    const src = _safeMediaUrl(previews[String(place.id)]);
+    const image = src ? new URL(src, window.location.origin) : null;
+    const host = image?.hostname.toLowerCase() || "";
+    const sameOriginPreview = image?.origin === window.location.origin && (
+      image.pathname === "/api/place-preview"
+      || (image.pathname === "/api/place-gallery" && image.searchParams.get("id") === String(place.id))
+    );
+    return sameOriginPreview || ["dimg-pa.googleapis.com", "lh3.googleusercontent.com"].includes(host)
+      ? { src, source: "google", sourceUrl: mapsUrl }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 function _photoCard(photo, placeName, index, openViewer) {
   const item = document.createElement("figure");
   item.className = `pp-media-item pp-media-item--${photo.source} skel-bone`;
@@ -105,6 +162,8 @@ function _photoCard(photo, placeName, index, openViewer) {
   image.alt = `${placeName} photo`;
   image.loading = "lazy";
   image.decoding = "async";
+  image.fetchPriority = "low";
+  image.referrerPolicy = "no-referrer";
   const settleImage = () => item.classList.remove("skel-bone");
   image.addEventListener("load", settleImage, { once: true });
   image.addEventListener("error", settleImage, { once: true });
@@ -125,13 +184,16 @@ function _photoCard(photo, placeName, index, openViewer) {
     item.appendChild(credit);
   }
   if (photo.source === "google") {
-    const provider = document.createElement("a");
+    const sourceUrl = _safeMediaUrl(photo.sourceUrl);
+    const provider = document.createElement(sourceUrl ? "a" : "span");
     provider.className = "pp-media-provider";
-    provider.href = _safeMediaUrl(photo.sourceUrl);
-    provider.target = "_blank";
-    provider.rel = "noopener noreferrer";
+    if (sourceUrl) {
+      provider.href = sourceUrl;
+      provider.target = "_blank";
+      provider.rel = "noopener noreferrer";
+    }
     provider.translate = false;
-    provider.setAttribute("aria-label", "View on Google Maps");
+    provider.setAttribute("aria-label", "Google Maps photo");
     provider.title = "Google Maps";
     provider.innerHTML = GOOGLE_G_LOGO_SVG;
     item.appendChild(provider);
@@ -152,6 +214,17 @@ function _setViewerMetadata(index) {
   const hasMultiple = _viewerPhotos.length > 1;
   _viewerPrevious.hidden = !hasMultiple;
   _viewerNext.hidden = !hasMultiple;
+  const provider = _viewer?.querySelector(".photo-viewer__provider");
+  if (!provider) return;
+  const sourceUrl = photo.source === "google" ? _safeMediaUrl(photo.sourceUrl) : "";
+  provider.hidden = photo.source !== "google";
+  if (sourceUrl) {
+    provider.href = sourceUrl;
+    provider.removeAttribute("aria-disabled");
+  } else {
+    provider.removeAttribute("href");
+    provider.setAttribute("aria-disabled", "true");
+  }
 }
 
 async function _prepareViewerImage(image, index) {
@@ -327,6 +400,7 @@ function _ensureViewer() {
         <span class="photo-viewer__caption"></span>
         <span class="photo-viewer__count" aria-live="polite"></span>
       </div>
+      <a class="photo-viewer__provider pp-media-provider" hidden translate="no" target="_blank" rel="noopener noreferrer" aria-label="View on Google Maps" title="Google Maps">${GOOGLE_G_LOGO_SVG}</a>
     </div>`;
   _viewerViewport = _viewer.querySelector(".photo-viewer__viewport");
   [_viewerActiveSlide, _viewerStandbySlide] = _viewer.querySelectorAll(".photo-viewer__slide");
@@ -464,6 +538,39 @@ export function loadPlaceMediaManifest(placeId, { communityOnly = false } = {}) 
   return promise;
 }
 
+export function loadGooglePlacePreview(place) {
+  const placeId = String(place?.id || "");
+  if (!placeId) return Promise.resolve(null);
+  if (!_googlePreviewPromises.has(placeId)) {
+    const promise = _getMapsUrl(place)
+      .then((mapsUrl) => _loadGoogleLinkPreview(place, mapsUrl))
+      .then((preview) => {
+        if (!preview) _googlePreviewPromises.delete(placeId);
+        return preview;
+      });
+    _googlePreviewPromises.set(placeId, promise);
+  }
+  return _googlePreviewPromises.get(placeId);
+}
+
+export async function openPlacePhotoFromBanner(place, src, returnFocus = null) {
+  const placeId = String(place?.id || "");
+  const bannerSrc = _safeMediaUrl(src);
+  if (!placeId || !bannerSrc) return false;
+  const [manifest, gallery] = await Promise.all([
+    loadPlaceMediaManifest(placeId, { communityOnly: true }),
+    _loadStoredGallery(place),
+  ]);
+  const photos = [
+    ...(manifest.communityPhotos || []).map((photo) => ({ ...photo, source: "community" })),
+    ...gallery,
+  ];
+  const index = photos.findIndex((photo) => _safeMediaUrl(photo.src || photo.url) === bannerSrc);
+  if (index < 0) return false;
+  openPhotoViewer(photos, place.name || "Place", index, returnFocus);
+  return true;
+}
+
 /**
  * Clear cached media metadata after an upload or review-state change.
  * @param {string} placeId - Stable app place ID.
@@ -472,6 +579,7 @@ export function loadPlaceMediaManifest(placeId, { communityOnly = false } = {}) 
 export function invalidatePlaceMediaManifest(placeId) {
   _fullManifestPromises.delete(placeId);
   _communityManifestPromises.delete(placeId);
+  _googlePreviewPromises.delete(String(placeId));
 }
 
 function _updateRailControls(rail, previous, next, controls) {
@@ -486,16 +594,40 @@ function _updateRailControls(rail, previous, next, controls) {
  * Mount a lazy mixed-source place gallery.
  * @param {HTMLElement} host - Container inside the active place sheet.
  * @param {object} place - Place record containing id, name, and optional Maps URL.
- * @param {{onLayoutChange?: function(): void}} [options={}] - Sheet remeasurement hook.
+ * @param {{onLayoutChange?: function(): void, onAddPhotos?: function(HTMLElement, function(): void, function(): void): void}} [options={}] - Sheet remeasurement and upload hooks.
  * @returns {{refresh: function(): Promise<void>}} Gallery update handle.
  */
-export function mountPlaceMedia(host, place, { onLayoutChange = () => {} } = {}) {
+export function mountPlaceMedia(host, place, { onLayoutChange = () => {}, onAddPhotos = () => {} } = {}) {
   const section = document.createElement("section");
   section.className = "pp-media";
   section.setAttribute("aria-label", `Photos of ${place.name}`);
   const header = document.createElement("div");
-  header.className = "pp-media-header";
-  header.innerHTML = `<span>Photos <span class="pp-media-count" aria-live="polite"></span></span>`;
+  header.className = "pp-section-hdr pp-media-header";
+  header.innerHTML = `<span>Photos <span class="pp-media-count count-badge" aria-live="polite"></span></span>`;
+  const addPhotos = document.createElement("button");
+  addPhotos.type = "button";
+  addPhotos.className = "pp-timeline-btn pp-timeline-pill pp-section-action";
+  addPhotos.textContent = "Add photos";
+  addPhotos.setAttribute("aria-label", `Add photos of ${place.name}`);
+  const uploadHost = document.createElement("div");
+  uploadHost.className = "pp-media-upload is-closed";
+  const uploadBody = document.createElement("div");
+  uploadBody.className = "pp-media-upload-inner";
+  uploadHost.appendChild(uploadBody);
+  addPhotos.addEventListener("click", () => {
+    addPhotos.classList.add("hide");
+    const closeUpload = () => {
+      uploadHost.classList.add("is-closed");
+      addPhotos.classList.remove("hide");
+      onLayoutChange();
+    };
+    const openUpload = () => {
+      addPhotos.classList.add("hide");
+      onLayoutChange();
+    };
+    onAddPhotos(uploadHost, closeUpload, openUpload);
+  });
+  header.appendChild(addPhotos);
   const controls = document.createElement("div");
   controls.className = "pp-media-controls";
   controls.hidden = true;
@@ -509,7 +641,21 @@ export function mountPlaceMedia(host, place, { onLayoutChange = () => {} } = {})
   header.appendChild(controls);
   const rail = document.createElement("div");
   rail.className = "pp-media-rail";
-  section.append(header, rail);
+  rail.setAttribute("aria-busy", "true");
+  rail.replaceChildren(...Array.from({ length: 3 }, () => {
+    const item = document.createElement("figure");
+    item.className = "pp-media-item pp-media-skeleton skel-bone";
+    item.setAttribute("aria-hidden", "true");
+    return item;
+  }));
+  section.append(header, uploadHost, rail);
+  section.classList.add("pp-media--entering");
+  host.appendChild(section);
+  requestAnimationFrame(() => {
+    if (!section.isConnected) return;
+    section.classList.add("pp-media--visible");
+    onLayoutChange();
+  });
 
   const previous = controls.querySelector(".pp-media-nav--previous");
   const next = controls.querySelector(".pp-media-nav--next");
@@ -532,16 +678,8 @@ export function mountPlaceMedia(host, place, { onLayoutChange = () => {} } = {})
 
   const render = () => {
     const photos = [...community, ...google];
-    if (!photos.length) {
-      section.remove();
-      return;
-    }
-    if (!section.isConnected) {
-      section.classList.add("pp-media--entering");
-      host.appendChild(section);
-      requestAnimationFrame(() => section.classList.add("pp-media--visible"));
-    }
-    rail.innerHTML = "";
+    rail.replaceChildren();
+    rail.removeAttribute("aria-busy");
     photos.forEach((photo, index) => {
       rail.appendChild(_photoCard(photo, place.name, index, (photoIndex, returnFocus) => {
         openPhotoViewer(photos, place.name, photoIndex, returnFocus);
@@ -550,16 +688,16 @@ export function mountPlaceMedia(host, place, { onLayoutChange = () => {} } = {})
     section.querySelector(".pp-media-count").textContent = photos.length ? String(photos.length) : "";
     requestAnimationFrame(updateControls);
   };
-  render();
 
   const load = async (force = false) => {
     if (force) invalidatePlaceMediaManifest(place.id);
-    render();
-    const data = await loadPlaceMediaManifest(place.id);
+    const [data, gallery] = await Promise.all([
+      loadPlaceMediaManifest(place.id, { communityOnly: true }),
+      _loadStoredGallery(place),
+    ]);
     community = (data.communityPhotos || []).map((photo) => ({ ...photo, source: "community" }));
-    google = (data.googlePhotos || []).map((photo) => ({ ...photo, source: "google", sourceUrl: photo.sourceUrl || data.mapsUrl || place.mapsUrl }));
+    google = gallery;
     render();
-    if (host.isConnected && [...community, ...google].length) onLayoutChange();
   };
 
   if (shouldLoad) {

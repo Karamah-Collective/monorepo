@@ -54,4 +54,4 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DB_BACKUP_API_TOKEN }}
           MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
-        run: python Maps_v3/scripts/fill_place_gallery.py --weekly --reset-state
+        run: python Maps/scripts/fill_place_gallery.py --weekly --reset-state

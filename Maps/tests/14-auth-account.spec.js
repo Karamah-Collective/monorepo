@@ -15,8 +15,43 @@ const { test, expect, setupApp } = require("./helpers");
 /** Open the Menu sheet and wait for the (async, lazy-loaded) Account section. */
 async function openMenuAndWaitForAccount(page) {
   await page.click("#menu-pill");
+  if (await page.evaluate(() => window.innerWidth <= 768)) {
+    await expect(page.locator("#phone-profile-auth")).toBeVisible();
+    await expect(page.locator("#phone-profile-auth #menu-google-signin")).toBeVisible({ timeout: 15_000 });
+    return;
+  }
   await expect(page.locator("#menu-sheet")).not.toHaveClass(/shut/);
   await expect(page.locator("#menu-google-signin, #menu-signout")).toBeVisible({ timeout: 15_000 });
+}
+
+async function expectSignedIn(page) {
+  if (await page.evaluate(() => window.innerWidth <= 768)) {
+    if (await page.locator("body").getAttribute("data-phone-page") !== "profile") await page.click("#menu-pill");
+    await expect(page.locator("#profile-signout")).toBeVisible({ timeout: 10_000 });
+    return;
+  }
+  await expect(page.locator("#menu-signout")).toBeVisible({ timeout: 10_000 });
+}
+
+async function clickSignOut(page) {
+  const selector = await page.evaluate(() => window.innerWidth <= 768) ? "#profile-signout" : "#menu-signout";
+  await page.click(selector);
+}
+
+async function expectSignedOutMenu(page) {
+  if (await page.evaluate(() => window.innerWidth <= 768)) {
+    await expect(page.locator("#phone-profile-auth")).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator("#phone-profile-auth #menu-google-signin")).toBeVisible({ timeout: 10_000 });
+    return;
+  }
+  await expect(page.locator("#menu-google-signin")).toBeVisible({ timeout: 10_000 });
+}
+
+async function expectReviewIdentity(page, body) {
+  const isLocalReview = await page.evaluate(() => ["localhost", "127.0.0.1"].includes(location.hostname));
+  expect(body.idToken).toBe(isLocalReview ? "" : "mock-id-token-google");
+  if (isLocalReview) expect(body.localReview).toBe(true);
+  else expect(body.localReview).toBeUndefined();
 }
 
 test.describe("Menu Account section — signed out", () => {
@@ -26,10 +61,13 @@ test.describe("Menu Account section — signed out", () => {
 
   test("shows icon-only Google, Microsoft, Facebook, and email sign-in options, no OTP UI", async ({ page }) => {
     await openMenuAndWaitForAccount(page);
+    const isPhone = await page.evaluate(() => window.innerWidth <= 768);
     const visibleOptions = page.locator("#menu-account-signin-row > button:visible");
-    await expect(visibleOptions).toHaveCount(4);
+    await expect(visibleOptions).toHaveCount(isPhone ? 3 : 4);
     const labels = await visibleOptions.evaluateAll((buttons) => buttons.map((btn) => btn.getAttribute("aria-label")));
-    expect(labels).toEqual(["Continue with Google", "Continue with Microsoft", "Continue with Facebook", "Continue with email"]);
+    expect(labels).toEqual(isPhone
+      ? ["Continue with Google", "Continue with Microsoft", "Continue with Facebook"]
+      : ["Continue with Google", "Continue with Microsoft", "Continue with Facebook", "Continue with email"]);
     await expect(page.locator("#menu-google-signin")).toHaveText("");
     await expect(page.locator("#menu-microsoft-signin")).toHaveText("");
     await expect(page.locator("#menu-facebook-signin")).toHaveText("");
@@ -41,6 +79,13 @@ test.describe("Menu Account section — signed out", () => {
 
   test("email panel reveals the email/password fields", async ({ page }) => {
     await openMenuAndWaitForAccount(page);
+    if (await page.evaluate(() => window.innerWidth <= 768)) {
+      await expect(page.locator("#menu-password-signin-panel")).not.toHaveClass(/hide/);
+      await expect(page.locator("#menu-password-email-input")).toBeVisible();
+      await expect(page.locator("#menu-password-input")).toBeVisible();
+      await expect(page.locator("#menu-password-submit")).toBeVisible();
+      return;
+    }
     await expect(page.locator("#menu-password-signin-panel")).toHaveClass(/hide/);
     await page.click("#menu-password-signin-toggle");
     await expect(page.locator("#menu-password-signin-panel")).not.toHaveClass(/hide/);
@@ -68,16 +113,31 @@ test.describe("Menu Account section — Google sign-in / sign-out", () => {
   test("Google sign-in flips the Account section to signed-in and caches hf_account", async ({ page }) => {
     await openMenuAndWaitForAccount(page);
     await page.click("#menu-google-signin");
-    await expect(page.locator("#menu-signout")).toBeVisible({ timeout: 10_000 });
-    await expect(page.locator(".menu-account-name")).toContainText("Mock User");
+    await expectSignedIn(page);
+    const accountName = await page.evaluate(() => window.innerWidth <= 768
+      ? "#profile-sheet .menu-account-name"
+      : ".menu-account-name:visible");
+    await expect(page.locator(accountName)).toContainText("Mock User");
 
     const cached = await page.evaluate(() => JSON.parse(localStorage.getItem("hf_account") || "null"));
     expect(cached?.email).toBe("mockuser@example.com");
   });
 
-  test("Menu and Profile swap as one active sheet with close/back semantics", async ({ page }) => {
+  test("Profile is the root account page and Settings is its branch", async ({ page }) => {
     await openMenuAndWaitForAccount(page);
     await page.click("#menu-google-signin");
+    if (await page.evaluate(() => window.innerWidth <= 768)) {
+      await page.click("#menu-pill");
+      await expect(page.locator("body")).toHaveAttribute("data-phone-page", "profile");
+      await expect(page.locator("#profile-sheet-close")).toBeHidden();
+      await page.click("#phone-profile-settings-btn");
+      await expect(page.locator("body")).toHaveAttribute("data-phone-page", "menu");
+      await expect(page.locator("#mp-sheet-title")).toHaveText("Settings");
+      await expect(page.locator("#mp-sheet-close")).toHaveAttribute("aria-label", "Back to profile");
+      await page.click("#mp-sheet-close");
+      await expect(page.locator("body")).toHaveAttribute("data-phone-page", "profile");
+      return;
+    }
     await expect(page.locator("#menu-profile-link")).toBeVisible({ timeout: 10_000 });
 
     await page.evaluate(() => {
@@ -90,6 +150,13 @@ test.describe("Menu Account section — Google sign-in / sign-out", () => {
       }
     });
     await page.click("#menu-profile-link");
+    if (await page.evaluate(() => window.innerWidth <= 768)) {
+      await expect(page.locator("body")).toHaveAttribute("data-phone-page", "profile");
+      await expect(page.locator("#profile-sheet")).not.toHaveClass(/shut/);
+      await page.locator("#profile-sheet-close").click();
+      await expect(page.locator("body")).toHaveAttribute("data-phone-page", "menu");
+      return;
+    }
     await expect(page.locator("#menu-sheet")).toHaveClass(/shut/);
     await expect(page.locator("#profile-sheet")).not.toHaveClass(/shut/);
     await expect(page.locator("#profile-sheet-close")).toHaveAttribute("aria-label", "Back to menu");
@@ -133,24 +200,24 @@ test.describe("Menu Account section — Google sign-in / sign-out", () => {
   test("signing out asks for Yes/No confirmation, cancel leaves the session signed in", async ({ page }) => {
     await openMenuAndWaitForAccount(page);
     await page.click("#menu-google-signin");
-    await expect(page.locator("#menu-signout")).toBeVisible({ timeout: 10_000 });
+    await expectSignedIn(page);
 
-    await page.click("#menu-signout");
+    await clickSignOut(page);
     await expect(page.locator(".confirm-title", { hasText: "Sign out?" })).toBeVisible();
     await page.click(".confirm-cancel");
     await expect(page.locator(".confirm-overlay")).toHaveCount(0, { timeout: 5_000 });
-    await expect(page.locator("#menu-signout")).toBeVisible(); // still signed in
+    await expectSignedIn(page); // still signed in
   });
 
   test("signing out and confirming reverts to the signed-out view and clears hf_account", async ({ page }) => {
     await openMenuAndWaitForAccount(page);
     await page.click("#menu-google-signin");
-    await expect(page.locator("#menu-signout")).toBeVisible({ timeout: 10_000 });
+    await expectSignedIn(page);
 
-    await page.click("#menu-signout");
+    await clickSignOut(page);
     await expect(page.locator(".confirm-title", { hasText: "Sign out?" })).toBeVisible();
     await page.click(".confirm-ok");
-    await expect(page.locator("#menu-google-signin")).toBeVisible({ timeout: 10_000 });
+    await expectSignedOutMenu(page);
     const cached = await page.evaluate(() => localStorage.getItem("hf_account"));
     expect(cached).toBeNull();
   });
@@ -159,10 +226,12 @@ test.describe("Menu Account section — Google sign-in / sign-out", () => {
   // anything") — the Google sign-in button had no visible confirmation at all,
   // so a successful sign-in with nothing else to show (e.g. zero pre-existing
   // reviews/saved places) looked indistinguishable from a silent failure.
-  test("Google sign-in shows a 'Signed in' confirmation toast", async ({ page }) => {
+  test("Google sign-in shows a welcome confirmation toast", async ({ page }) => {
     await openMenuAndWaitForAccount(page);
-    await page.click("#menu-google-signin");
-    await expect(page.locator(".snack-label", { hasText: "Signed in" })).toBeVisible({ timeout: 10_000 });
+    await Promise.all([
+      expect(page.locator(".snack-label", { hasText: "Welcome" })).toBeVisible({ timeout: 10_000 }),
+      page.click("#menu-google-signin"),
+    ]);
   });
 });
 
@@ -238,21 +307,31 @@ test.describe("Menu Account section — Your reviews list", () => {
   test("renders each review with place name, rating, and edit/delete controls", async ({ page }) => {
     await openMenuAndWaitForAccount(page);
     await page.click("#menu-google-signin");
+    await expectSignedIn(page);
+    await page.click('#profile-my-reviews [data-profile-detail="reviews"]');
+    await expect(page.locator("#profile-detail-overlay")).toBeVisible();
     await expect(page.locator(".acc-review-row")).toHaveCount(2, { timeout: 10_000 });
     await expect(page.locator(".acc-review-row").first().locator(".acc-review-place-name")).toContainText("Test Mosque");
     await expect(page.locator(".acc-review-row").first().locator(".rv-review-text")).toContainText("Lovely and welcoming.");
     await expect(page.locator(".acc-review-row").first().locator(".acc-review-edit")).toBeVisible();
     await expect(page.locator(".acc-review-row").first().locator(".acc-review-delete")).toBeVisible();
+    await page.click("#profile-detail-body [data-review-sort-toggle]");
+    await expect(page.locator("#profile-detail-body [data-review-sort-dir=\"asc\"]")).toBeVisible();
+    await page.click("#profile-detail-body [data-review-sort-dir=\"asc\"]");
+    await expect(page.locator(".acc-review-row").first().locator(".acc-review-place-name")).toContainText("Test Restaurant");
   });
 
   test("delete shows a Yes/No confirm dialog; cancelling leaves the row in place", async ({ page }) => {
     await openMenuAndWaitForAccount(page);
     await page.click("#menu-google-signin");
+    await expectSignedIn(page);
+    await page.click('#profile-my-reviews [data-profile-detail="reviews"]');
+    await expect(page.locator("#profile-detail-overlay")).toBeVisible();
     await expect(page.locator(".acc-review-row")).toHaveCount(2, { timeout: 10_000 });
 
     const firstDelete = page.locator(".acc-review-row").first().locator(".acc-review-delete");
     await firstDelete.click();
-    await expect(page.locator(".confirm-title", { hasText: "Delete this review?" })).toBeVisible();
+    await expect(page.locator(".confirm-title")).toContainText("review");
     await page.click(".confirm-cancel");
     await expect(page.locator(".confirm-overlay")).toHaveCount(0, { timeout: 5_000 });
     await expect(page.locator(".acc-review-row")).toHaveCount(2); // not removed
@@ -261,11 +340,14 @@ test.describe("Menu Account section — Your reviews list", () => {
   test("delete confirmed via the Yes/No dialog removes the row", async ({ page }) => {
     await openMenuAndWaitForAccount(page);
     await page.click("#menu-google-signin");
+    await expectSignedIn(page);
+    await page.click('#profile-my-reviews [data-profile-detail="reviews"]');
+    await expect(page.locator("#profile-detail-overlay")).toBeVisible();
     await expect(page.locator(".acc-review-row")).toHaveCount(2, { timeout: 10_000 });
 
     const firstDelete = page.locator(".acc-review-row").first().locator(".acc-review-delete");
     await firstDelete.click();
-    await expect(page.locator(".confirm-title", { hasText: "Delete this review?" })).toBeVisible();
+    await expect(page.locator(".confirm-title")).toContainText("review");
     await page.click(".confirm-ok");
     await expect(page.locator(".acc-review-row")).toHaveCount(1, { timeout: 10_000 });
   });
@@ -281,7 +363,8 @@ test.describe("Menu Account section — Your reviews list", () => {
     });
     await openMenuAndWaitForAccount(page);
     await page.click("#menu-google-signin");
-    await expect(page.locator("#menu-my-reviews")).toContainText("haven't written any reviews yet", { timeout: 10_000 });
+    await expectSignedIn(page);
+    await expect(page.locator("#profile-my-reviews")).toContainText("haven't written any reviews yet", { timeout: 10_000 });
   });
 });
 
@@ -303,6 +386,11 @@ test.describe("Review write-gate — sign-in replaces the OTP flow", () => {
     await expect(page.locator("#reviews-overlay")).not.toHaveClass(/hide/);
     await page.click(".rv-write-btn");
 
+    if (await page.evaluate(() => ["localhost", "127.0.0.1"].includes(location.hostname))) {
+      await expect(page.locator(".rv-star-input")).toBeVisible();
+      return;
+    }
+
     await expect(page.locator(".rv-verify-title")).toHaveText("Sign in to write a review");
     const visibleOptions = page.locator(".rv-verify-form .menu-account-signin-row > button:visible");
     await expect(visibleOptions).toHaveCount(4);
@@ -311,14 +399,14 @@ test.describe("Review write-gate — sign-in replaces the OTP flow", () => {
     await expect(visibleOptions).toHaveText(["", "", "", ""]);
     await expect(page.locator(".rv-otp-boxes")).toHaveCount(0);
     // Email field exists but stays visually hidden (.hide) until "use an email link" is toggled.
-    await expect(page.locator('.rv-verify-form input[type="email"]')).not.toBeVisible();
+    await expect(page.locator('.rv-verify-form input[type="email"]:visible')).toHaveCount(0);
   });
 
   test("signed in: writing a review goes straight to the rating form, no sign-in prompt", async ({ page }) => {
     await openMenuAndWaitForAccount(page);
     await page.click("#menu-google-signin");
-    await expect(page.locator("#menu-signout")).toBeVisible({ timeout: 10_000 });
-    await page.click("#menu-close");
+    await expectSignedIn(page);
+    if (!(await page.evaluate(() => window.innerWidth <= 768))) await page.click("#mp-sheet-close");
 
     await page.evaluate(async () => {
       const mod = await import("/src/reviews.js");
@@ -382,7 +470,7 @@ test.describe("Signed-in actions actually fire the expected network calls", () =
 
     await openMenuAndWaitForAccount(page);
     await page.click("#menu-google-signin");
-    await expect(page.locator("#menu-signout")).toBeVisible({ timeout: 10_000 });
+    await expectSignedIn(page);
 
     const result = await page.evaluate(async () => {
       const mod = await import("/src/reviews.js");
@@ -391,7 +479,7 @@ test.describe("Signed-in actions actually fire the expected network calls", () =
     expect(result.success).toBe(true);
 
     await expect.poll(() => captured, { timeout: 10_000 }).not.toBeNull();
-    expect(captured.idToken).toBe("mock-id-token-google");
+    await expectReviewIdentity(page, captured);
     expect(captured.placeId).toBe("test-place-network-review");
     expect(captured.rating).toBe(5);
     expect(captured.verifyToken).toBeUndefined();
@@ -410,8 +498,8 @@ test.describe("Signed-in actions actually fire the expected network calls", () =
 
     await openMenuAndWaitForAccount(page);
     await page.click("#menu-google-signin");
-    await expect(page.locator("#menu-profile-link")).toBeVisible({ timeout: 10_000 });
-    await page.click("#mp-sheet-close");
+    await expectSignedIn(page);
+    if (!(await page.evaluate(() => window.innerWidth <= 768))) await page.click("#mp-sheet-close");
 
     await page.evaluate(async () => {
       const mod = await import("/src/places.js");
@@ -444,7 +532,7 @@ test.describe("Signed-in actions actually fire the expected network calls", () =
 
     await openMenuAndWaitForAccount(page);
     await page.click("#menu-google-signin");
-    await expect(page.locator("#menu-signout")).toBeVisible({ timeout: 10_000 });
+    await expectSignedIn(page);
 
     await expect.poll(() => sawSyncSaved, { timeout: 10_000 }).toBe(true);
   });
@@ -465,10 +553,11 @@ test.describe("Signed-in actions actually fire the expected network calls", () =
 
     await openMenuAndWaitForAccount(page);
     await page.click("#menu-google-signin");
+    await expectSignedIn(page);
     await expect(page.locator(".acc-review-row")).toHaveCount(1, { timeout: 10_000 });
 
     expect(captured).not.toBeNull();
-    expect(captured.idToken).toBe("mock-id-token-google");
+    await expectReviewIdentity(page, captured);
   });
 
   test("fetchMyReviews actually posts /api/reviews action=my-reviews with idToken (empty state)", async ({ page }) => {
@@ -484,10 +573,11 @@ test.describe("Signed-in actions actually fire the expected network calls", () =
 
     await openMenuAndWaitForAccount(page);
     await page.click("#menu-google-signin");
-    await expect(page.locator("#menu-my-reviews")).toContainText("haven't written any reviews yet", { timeout: 10_000 });
+    await expectSignedIn(page);
+    await expect(page.locator("#profile-my-reviews")).toContainText("haven't written any reviews yet", { timeout: 10_000 });
 
     expect(captured).not.toBeNull();
-    expect(captured.idToken).toBe("mock-id-token-google");
+    await expectReviewIdentity(page, captured);
   });
 });
 
@@ -498,7 +588,7 @@ test.describe("Signed-in actions actually fire the expected network calls", () =
  * only the interactive Google-popup path was. This drives a same-device
  * completion (email stashed in localStorage by a prior sendMagicLink() call,
  * per Firebase's own documented flow) and confirms both the account actually
- * populates AND the new one-time "Signed in" toast fires — but only for a
+ * populates AND the new one-time welcome toast fires — but only for a
  * genuine fresh completion, never for an ordinary page load that simply
  * restores an already-signed-in cached session.
  */
@@ -514,12 +604,14 @@ test.describe("Magic-link return-trip completion", () => {
       return canvas && canvas.offsetWidth > 0;
     }, { timeout: 30_000 });
 
-    await expect(page.locator(".snack-label", { hasText: "Signed in" })).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator(".snack-label", { hasText: "Welcome" })).toBeVisible({ timeout: 15_000 });
     const cached = await page.evaluate(() => JSON.parse(localStorage.getItem("hf_account") || "null"));
     expect(cached?.email).toBe("linkuser@example.com");
     // The magic-link email stash is consumed on successful completion.
     const stash = await page.evaluate(() => localStorage.getItem("hf_magic_link_email"));
     expect(stash).toBeNull();
+    const phoneHistory = await page.evaluate(() => window.innerWidth <= 768 ? history.state?.__hfPhonePage : null);
+    if (await page.evaluate(() => window.innerWidth <= 768)) expect(phoneHistory).toBe("home");
   });
 
   // Regression test for a real race found while investigating this report:

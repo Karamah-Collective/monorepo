@@ -67,26 +67,28 @@ test.describe("Style Picker", () => {
   test("menu pill opens the menu sheet, close button closes it", async ({ page }) => {
     // Once open, the shared scrim (higher z-index) covers #menu-pill itself —
     // same as #places-btn/#dir-btn while their own sheets are open — so
-    // closing goes through #menu-close, not a second click on the pill.
+    // closing goes through the sheet close button, not a second click on the pill.
     const sheet = page.locator("#menu-sheet");
     await expect(sheet).toHaveClass(/shut/);
     await page.locator("#menu-pill").click();
     await expect(sheet).not.toHaveClass(/shut/);
-    await page.locator("#menu-close").click();
+    await page.locator("#mp-sheet-close").click();
     await expect(sheet).toHaveClass(/shut/);
   });
 
   test("selecting satellite style marks it active", async ({ page }) => {
     await page.locator("#menu-pill").click();
+    await page.locator('.style-opt[data-style="light"]').click();
     await page.locator('.style-opt[data-style="satellite"]').click();
     await page.waitForTimeout(500);
     await expect(page.locator('.style-opt[data-style="satellite"]')).toHaveClass(/active/);
-    // Light theme button stays active (satellite is a toggle)
+    // The selected theme stays active (satellite is a map-layer toggle)
     await expect(page.locator('.style-opt[data-style="light"]')).toHaveClass(/active/);
   });
 
   test("toggling satellite off restores light theme", async ({ page }) => {
     await page.locator("#menu-pill").click();
+    await page.locator('.style-opt[data-style="light"]').click();
     // Toggle satellite on
     await page.locator('.style-opt[data-style="satellite"]').click();
     await page.waitForTimeout(500);
@@ -154,6 +156,9 @@ test.describe("Style Picker", () => {
   // New Preferences-adjacent option (Theme group): "Auto" follows the OS-level
   // prefers-color-scheme setting live instead of a fixed light/dark choice.
   test("selecting Auto theme stores 'auto' and marks the Auto option active", async ({ page }) => {
+    await page.locator("#menu-pill").click();
+    await page.locator('.style-opt[data-style="light"]').click();
+    await page.locator("#mp-sheet-close").click();
     await page.locator("#menu-pill").click();
     await page.locator('.style-opt[data-style="auto"]').click();
     await page.waitForTimeout(300);
@@ -251,7 +256,7 @@ test.describe("Preferences", () => {
   test("12-hour prayer times toggle reformats the expanded prayer list live", async ({ page }) => {
     // Wait for prayer times to actually load before expanding the list
     await page.waitForFunction(() => document.getElementById("prayer-snack-title")?.textContent?.trim().length > 0, { timeout: 15_000 });
-    await page.locator("#menu-close").click();
+    await page.locator("#mp-sheet-close").click();
     await page.locator("#prayer-chevron").click();
     await expect(page.locator(".prayer-time-item").first()).toBeVisible();
     const before = await page.locator(".prayer-time-value").first().textContent();
@@ -265,7 +270,7 @@ test.describe("Preferences", () => {
     const stored = await page.evaluate(() => localStorage.getItem("hf_prayer_time_format"));
     expect(stored).toBe("12");
 
-    await page.locator("#menu-close").click();
+    await page.locator("#mp-sheet-close").click();
     await page.locator("#prayer-chevron").click();
     const after = await page.locator(".prayer-time-value").first().textContent();
     expect(after).toMatch(/AM|PM/i);
@@ -286,10 +291,11 @@ test.describe("Home Button", () => {
   test("home button resets to light theme if satellite is active", async ({ page }) => {
     // Switch to satellite
     await page.locator("#menu-pill").click();
+    await page.locator('.style-opt[data-style="light"]').click();
     await page.locator('.style-opt[data-style="satellite"]').click();
     await page.waitForTimeout(500);
     // Close the menu (its scrim would otherwise block the tab bar), then click home
-    await page.locator("#menu-close").click();
+    await page.locator("#mp-sheet-close").click();
     await page.waitForTimeout(500);
     await page.locator("#home-btn").click();
     await page.waitForTimeout(800);

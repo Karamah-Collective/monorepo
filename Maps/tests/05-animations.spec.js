@@ -7,6 +7,10 @@
  */
 const { test, expect, setupApp } = require("./helpers");
 
+async function isPhone(page) {
+  return page.evaluate(() => window.innerWidth <= 768);
+}
+
 test.describe("Search Card Animations", () => {
   test.beforeEach(async ({ page }) => {
     await setupApp(page);
@@ -35,6 +39,12 @@ test.describe("Sheet Slide Animations", () => {
   });
 
   test("sheets have transition property for slide animation", async ({ page }) => {
+    if (await isPhone(page)) {
+      await expect(page.locator("#places-sheet")).toHaveCSS("transition", "none");
+      const directionsTransition = await page.locator("#dir-panel").evaluate((el) => getComputedStyle(el).transition);
+      expect(directionsTransition).toContain("transform");
+      return;
+    }
     for (const id of ["dir-panel", "places-sheet"]) {
       const transition = await page.locator(`#${id}`).evaluate((el) => getComputedStyle(el).transition);
       expect(transition).toContain("transform");
@@ -51,6 +61,12 @@ test.describe("Sheet Slide Animations", () => {
   test("closing places sheet adds .shut class back", async ({ page }) => {
     await page.locator("#places-btn").click();
     await page.waitForTimeout(600);
+    if (await isPhone(page)) {
+      await page.locator("#home-btn").click();
+      await expect(page.locator("body")).toHaveAttribute("data-phone-page", "home");
+      await expect(page.locator("#places-sheet")).toBeHidden();
+      return;
+    }
     await page.locator("#places-close").click();
     await page.waitForTimeout(600);
     await expect(page.locator("#places-sheet")).toHaveClass(/shut/);
@@ -60,10 +76,22 @@ test.describe("Sheet Slide Animations", () => {
     await expect(page.locator("#dir-panel")).toHaveClass(/shut/);
     await page.locator("#dir-btn").click();
     await page.waitForTimeout(600);
+    if (await isPhone(page)) {
+      await expect(page.locator("body")).toHaveAttribute("data-phone-page", "map");
+      await expect(page.locator("#map canvas")).toBeVisible();
+      return;
+    }
     await expect(page.locator("#dir-panel")).not.toHaveClass(/shut/);
   });
 
   test("closing directions panel adds .shut class back", async ({ page }) => {
+    if (await isPhone(page)) {
+      await page.evaluate(async () => (await import("/src/directions.js")).openDirPanel());
+      await expect(page.locator("#dir-panel")).not.toHaveClass(/shut/);
+      await page.locator("#dir-close").click();
+      await expect(page.locator("#dir-panel")).toHaveClass(/shut/);
+      return;
+    }
     await page.locator("#dir-btn").click();
     await page.waitForTimeout(600);
     await page.locator("#dir-close").click();
@@ -78,6 +106,10 @@ test.describe("Tab Bar Active State", () => {
   });
 
   test("no tab is active initially", async ({ page }) => {
+    if (await isPhone(page)) {
+      await expect(page.locator("#home-btn")).toHaveAttribute("aria-current", "page");
+      return;
+    }
     for (const id of ["home-btn", "dir-btn", "places-btn", "events-nav-btn", "menu-pill"]) {
       await expect(page.locator(`#${id}`)).not.toHaveClass(/active-tab/);
     }
@@ -100,6 +132,11 @@ test.describe("Tab Bar Active State", () => {
   test("closing panel deactivates the tab", async ({ page }) => {
     await page.locator("#places-btn").click();
     await page.waitForTimeout(400);
+    if (await isPhone(page)) {
+      await page.locator("#home-btn").click();
+      await expect(page.locator("#places-btn")).not.toHaveAttribute("aria-current", "page");
+      return;
+    }
     await page.locator("#places-close").click();
     await page.waitForTimeout(400);
     await expect(page.locator("#places-btn")).not.toHaveClass(/active-tab/);
@@ -115,12 +152,21 @@ test.describe("Scrim Overlay Animations", () => {
     await expect(page.locator("#scrim")).toHaveClass(/hide/);
     await page.locator("#places-btn").click();
     await page.waitForTimeout(400);
+    if (await isPhone(page)) {
+      await expect(page.locator("#scrim")).toHaveClass(/hide/);
+      return;
+    }
     await expect(page.locator("#scrim")).not.toHaveClass(/hide/);
   });
 
   test("scrim hides when sheet closes", async ({ page }) => {
     await page.locator("#places-btn").click();
     await page.waitForTimeout(400);
+    if (await isPhone(page)) {
+      await page.locator("#home-btn").click();
+      await expect(page.locator("#scrim")).toHaveClass(/hide/);
+      return;
+    }
     await page.locator("#places-close").click();
     await page.waitForTimeout(400);
     await expect(page.locator("#scrim")).toHaveClass(/hide/);
@@ -129,6 +175,12 @@ test.describe("Scrim Overlay Animations", () => {
   test("clicking scrim closes the sheet", async ({ page }) => {
     await page.locator("#places-btn").click();
     await page.waitForTimeout(600);
+    if (await isPhone(page)) {
+      await expect(page.locator("#scrim")).toHaveClass(/hide/);
+      await page.locator("#home-btn").click();
+      await expect(page.locator("#places-sheet")).toBeHidden();
+      return;
+    }
     await page.locator("#scrim").click({ position: { x: 10, y: 10 }, force: true });
     await page.waitForTimeout(600);
     await expect(page.locator("#places-sheet")).toHaveClass(/shut/);
@@ -237,7 +289,7 @@ test.describe("Photo Viewer Interaction", () => {
     await expect(viewport).toBeVisible();
     await viewport.hover();
     await page.mouse.wheel(0, -500);
-    await expect(page.locator(".photo-viewer__image")).toHaveClass(/is-zoomed/);
+    await expect(page.locator(".photo-viewer__image:visible")).toHaveClass(/is-zoomed/);
     await expect(viewport).toHaveCSS("touch-action", "none");
   });
 

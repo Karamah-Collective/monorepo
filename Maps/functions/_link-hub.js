@@ -84,13 +84,13 @@ function readMeta(html, keys) {
   return '';
 }
 
-async function fetchMetadata(rawUrl) {
+export async function fetchMetadata(rawUrl, { userAgent = 'KaramahLinkPreview/1.0 (+https://karamahcollective.com)', headers = {} } = {}) {
   let current = cleanPublicUrl(rawUrl);
   if (!current) return { error: 'Enter a valid public http or https URL.' };
   let response;
   for (let redirects = 0; redirects < 5; redirects += 1) {
     response = await fetch(current, {
-      headers: { 'User-Agent': 'KaramahLinkPreview/1.0 (+https://karamahcollective.com)' },
+      headers: { 'User-Agent': userAgent, ...headers },
       redirect: 'manual', signal: AbortSignal.timeout(8000),
     });
     if (![301, 302, 303, 307, 308].includes(response.status)) break;
@@ -99,8 +99,8 @@ async function fetchMetadata(rawUrl) {
     current = cleanPublicUrl(new URL(location, current).toString());
     if (!current) return { error: 'The URL redirected to a private or unsupported address.' };
   }
-  if (!response?.ok) return { error: `The site returned HTTP ${response?.status || 'error'}.` };
-  if (!(response.headers.get('content-type') || '').includes('text/html')) return { error: 'This URL does not return an HTML page.' };
+  if (!response?.ok) return { error: `The site returned HTTP ${response?.status || 'error'}.`, status: response?.status || 0 };
+  if (!(response.headers.get('content-type') || '').includes('text/html')) return { error: 'This URL does not return an HTML page.', status: response.status };
   const html = (await response.text()).slice(0, 750_000);
   const finalUrl = response.url || current;
   const base = new URL(finalUrl);

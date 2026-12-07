@@ -105,8 +105,6 @@ import {
   listProjectRelations,
   listProjectTasks,
   projectSummary,
-  workspaceTaskOverview,
-  projectCalendarIcs,
   listProjectSavedViews,
   saveProjectSavedView,
   deleteProjectSavedView,
@@ -177,6 +175,26 @@ import {
 } from "../_projects.js";
 import { enqueueGoogleTaskSync, googleTasksStatus, startGoogleTasksOAuth, syncGoogleTasksForOwner } from "../_google-workspace.js";
 import { publishProjectRealtime } from "../_project-realtime.js";
+
+export function mergeGoogleInfo(existingRaw, next) {
+  let existing = {};
+  try {
+    const parsed = typeof existingRaw === "string" ? JSON.parse(existingRaw || "{}") : existingRaw;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) existing = parsed;
+  } catch { /* malformed legacy metadata is replaced only when new metadata exists */ }
+  const incoming = next && typeof next === "object" && !Array.isArray(next) ? next : {};
+  const merged = { ...existing, ...incoming };
+  return Object.keys(merged).length ? JSON.stringify(merged) : String(existingRaw || "");
+}
+
+function hasStoredGoogleDetails(raw) {
+  try {
+    const info = JSON.parse(raw || "{}");
+    return Object.entries(info).some(([key, value]) => !key.startsWith("preview") && value !== "" && value != null);
+  } catch {
+    return false;
+  }
+}
 
 const ADMIN_ALLOWED_ORIGINS = [
   "https://admin.karamahcollective.com",
@@ -947,8 +965,6 @@ export const GET_ACTIONS = {
   "project-search": (db, url, actor, _env, access) => searchProjectWorkspace(db, Object.fromEntries(url.searchParams.entries()), actor, access),
   "project-get": (db, url, actor, _env, access) => getProjectWorkspace(db, url.searchParams.get("projectId"), actor, access),
   "project-summary": (db, url, actor, _env, access) => projectSummary(db, Object.fromEntries(url.searchParams.entries()), actor, access),
-  "project-workspace-overview": (db, url, actor, _env, access) => workspaceTaskOverview(db, Object.fromEntries(url.searchParams.entries()), actor, access),
-  "project-calendar-ics": (db, url, actor, _env, access) => projectCalendarIcs(db, Object.fromEntries(url.searchParams.entries()), actor, access),
   "project-tasks-list": (db, url, actor, _env, access) => listProjectTasks(db, Object.fromEntries(url.searchParams.entries()), actor, access),
   "project-task-get": (db, url, actor, _env, access) => getProjectTask(db, url.searchParams.get("id"), actor, access),
   "project-task-by-ticket": (db, url, actor, _env, access) => getProjectTaskByTicket(db, Object.fromEntries(url.searchParams.entries()), actor, access),
@@ -998,7 +1014,7 @@ const ADMIN_DATABASE_ACTIONS = new Set([
 const PROJECT_DATABASE_ACTIONS = new Set([
   "project-invitation-get", "project-workspace-list", "project-workspace-get", "project-workspace-members-list", "project-workspace-invitations-list", "project-member-directory", "project-workspace-roles-list", "project-workspace-capabilities", "project-workspace-permission-check",
   "project-workspace-create", "project-workspace-update", "project-workspace-delete", "project-workspace-member-update", "project-workspace-member-remove", "project-workspace-role-create", "project-workspace-role-update", "project-workspace-role-delete", "project-invitation-accept", "project-invitation-cancel",
-  "project-list", "project-search", "project-get", "project-summary", "project-workspace-overview", "project-calendar-ics", "project-tasks-list", "project-task-get", "project-task-by-ticket", "project-milestones-list", "project-task-comments-list", "project-task-activity",
+  "project-list", "project-search", "project-get", "project-summary", "project-tasks-list", "project-task-get", "project-task-by-ticket", "project-milestones-list", "project-task-comments-list", "project-task-activity",
   "project-members-list", "project-columns-list", "project-relations-list", "project-labels-list", "project-task-links-list", "project-saved-views-list", "project-task-time-list", "project-task-attachments-list", "project-task-attachment-get", "project-custom-fields-list", "project-custom-field-values-list", "project-custom-field-filter-values-list", "project-task-watchers-list", "project-notifications-list", "project-notification-preferences-get", "project-notification-preferences-update", "project-notification-workspace-rule-upsert", "project-notification-workspace-rule-delete",
   "project-task-templates-list", "project-webhooks-list",
   "project-create", "project-update", "project-archive", "project-tasks-create", "project-task-update", "project-task-delete",
@@ -1103,7 +1119,7 @@ export async function approveNew(db, rowId, env) {
   // Places Details response before it can become live. Parsed link
   // identity/coordinates are not proof that the link points to the intended place.
   const storedRichDetails = !!(
-    openingHours || googleReview || googleRating != null || googleRatingCount != null || googleInfoRaw
+    openingHours || googleReview || googleRating != null || googleRatingCount != null || hasStoredGoogleDetails(googleInfoRaw)
   );
   let googleDetailsFound = !!(
     (mapsLink ? storedRichDetails : (row.google_name || row.google_address || row.place_id ||
@@ -1136,7 +1152,7 @@ export async function approveNew(db, rowId, env) {
           if (enriched.googleReview) googleReview = enriched.googleReview;
           if (enriched.googleRating != null) googleRating = enriched.googleRating;
           if (enriched.googleRatingCount != null) googleRatingCount = enriched.googleRatingCount;
-          if (enriched.googleInfo && Object.keys(enriched.googleInfo).length) googleInfoRaw = JSON.stringify(enriched.googleInfo);
+          if (enriched.googleInfo && Object.keys(enriched.googleInfo).length) googleInfoRaw = mergeGoogleInfo(googleInfoRaw, enriched.googleInfo);
           googleDetailsFound = !!(enriched.detailsFound || googleDetailsFound);
         }
       } catch { /* best-effort */ }
@@ -1335,7 +1351,7 @@ async function refreshPlaceInfo(db, placeId, env) {
   if (!hasGoogleCoordinates || !Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
     return { error: "Google Place Details did not return valid coordinates" };
   }
-  const googleInfoRaw = Object.keys(googleInfo).length ? JSON.stringify(googleInfo) : place.google_info || "";
+  const googleInfoRaw = mergeGoogleInfo(place.google_info, googleInfo);
 
   await db.prepare(
     `UPDATE places
@@ -1394,6 +1410,11 @@ async function deletePlace(db, placeId, env) {
     db.prepare("DELETE FROM place_app_links WHERE place_id = ?").bind(placeId),
     db.prepare("DELETE FROM place_social_videos WHERE place_id = ?").bind(placeId),
   ];
+  try {
+    const { results } = await db.prepare("SELECT object_key FROM place_photos WHERE place_id = ?").bind(placeId).all();
+    mediaKeys.push(...results.map((row) => row.object_key).filter(Boolean));
+    statements.unshift(db.prepare("DELETE FROM place_photos WHERE place_id = ?").bind(placeId));
+  } catch { /* The additive standalone-photo migration may not be applied yet. */ }
   try {
     await db.prepare("SELECT id FROM place_promos LIMIT 1").first();
     statements.push(db.prepare("DELETE FROM place_promos WHERE place_id = ?").bind(placeId));

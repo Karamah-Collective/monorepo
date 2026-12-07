@@ -23,7 +23,7 @@ export const map = new maplibregl.Map({
 
 const appRoot = document.getElementById("app");
 const mapHost = document.getElementById("map");
-const FOCUS_PANEL_IDS = ["place-sheet", "places-sheet", "dir-panel", "menu-sheet", "profile-sheet"];
+const FOCUS_PANEL_IDS = ["place-sheet", "event-detail-sheet", "places-sheet", "dir-panel", "menu-sheet", "profile-sheet"];
 const FOCUS_MOBILE_MAX_WIDTH = 768;
 const FOCUS_PANEL_MIN_SIZE = 1;
 const FOCUS_WIDE_PANEL_RATIO = 0.8;
@@ -114,8 +114,15 @@ export function scheduleMapViewportSync() {
   }, 250);
 }
 
+window.addEventListener("hf:phone-map-visible", () => {
+  // The map keeps the same full-viewport box while phone pages swap. A forced
+  // WebGL resize here competes with the page handoff on every Map visit.
+  if (map.loaded()) scheduleMapViewportSync();
+});
+
 function _isVisibleFocusPanel(el) {
   if (!el || el.hidden) return false;
+  if (el.classList.contains("phone-page-transition-leaving") || el.classList.contains("phone-page-transition-underlay")) return false;
   if (
     el.classList.contains("shut") &&
     el.dataset.sheetState !== FOCUS_SHEET_OPENING_STATE

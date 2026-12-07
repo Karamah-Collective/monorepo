@@ -53,37 +53,6 @@ what you like, what you've decided, and how you want things done.
 
 <!-- Append new entries below this line -->
 
-### 2026-10-23 - Maps_v3 phone Home concept adaptation
-
-- Adapted the supplied mobile Home concept within `Maps_v3` while preserving
-  the concrete five-item navbar and existing destination behavior.
-- Kept the concept sequence: text header and prayer card, search, four
-  quick map filters, the existing no-image place carousel, and calendar-style
-  event rows.
-- The Home header is now a plain surface with no background image or animation.
-  The visual hierarchy comes from text scale, spacing, the prayer card, and
-  the search/action controls.
-- The Home toolbar has no notification bell and the location row stays
-  text-only.
-- The Home location/date line uses the mono font on one row, with Helsinki at
-  left and the date at right. The prayer card is a single openable surface;
-  its countdown is not another card inside it, and tapping the arrow/card opens
-  the existing Qibla window.
-- Kept the landing surface data-backed because the current directory has no
-  reliable Home photo feed.
-- Home search stays inline and searches the already-loaded directory data. Its
-  filter follows the Events page's filter-chip and dropdown pattern, filtering
-  results by all places, mosques, halal food, or services; matching rows open
-  the existing place detail surface.
-- Search suggestions are an anchored overlay and do not push the Home content
-  down.
-- Quick filters use exact Map destinations: restaurant for halal food, a
-  temporary mosque filter injected only by the Home action for mosques, the
-  event-location filter for events, and the service group for services. The
-  default Map filter set remains unchanged.
-- No Playwright tests were run; only static syntax/build checks are appropriate
-  for this manual visual iteration.
-
 ### 2026-10-08 — Consent analytics and Admin reporting
 
 - Visitor analytics must be opt-in through a compact Cookies & analytics prompt with equal Allow and Decline actions and a Privacy Policy link. The decision is stored per browser so returning visitors, including people who previously completed onboarding, are prompted unless they already have a saved choice.
@@ -5554,110 +5523,97 @@ and this log.
 - Treat phone Profile as a dedicated mobile auth surface: one continuous sheet, rounded-rectangle provider controls, filled inputs, and stronger spacing hierarchy rather than a nested auth card or desktop pill/button treatment.
 - Use pure black for dark-theme canvas/surfaces and pure white for light-theme canvas/surfaces across phone pages; keep secondary control surfaces tinted for contrast.
 - Use the app’s existing segmented-control pattern for the password sign-in/sign-up switch, with a moving active surface and smooth panel-height transition instead of a tiny text link.
-### 2026-10-23 - Maps_v3 Home search and filter handoff consistency
 
-- Home search suggestions use the Maps search result language: the same result
-  icon, name, metadata, verified badge, row separators, overlay surface, and
-  empty state. Home keeps its local directory search and place-opening action.
-- When a Home quick action activates a Map filter, the active Map pill is
-  scrolled into view and centered when possible. This also applies to the
-  temporary mosque pill; direct Map filter changes use the same behavior.
+### 2026-11-05 — Standalone place photos
 
-**Files modified:** `Maps_v3/index.html`, `Maps_v3/src/phone-pages.js`,
-`Maps_v3/src/places.js`, `Maps_v3/src/styles/styles.css`, and this log.
+- The place Photos section keeps an `Add photos` action even when no photos
+  exist. Uploading is signed-in only and expands an inline photo composer in
+  the Photos section; it is not a branch of the review composer.
+- The inline photo composer uses the existing review composer’s structure and
+  spacing so the place sheet grows and shrinks with the form instead of
+  opening another window.
+- The standalone composer opens and closes instantly; do not add a smooth
+  height animation to the image-adding area.
+- Standalone uploads use the separate `place_photos` D1 table and
+  `/api/place-photo` endpoint. `/api/place-media` merges those descriptors with
+  existing review photos only for the Photos gallery; the review API and review
+  image endpoint remain unchanged.
+- User correction: do not model photo-only uploads as nullable review rows or
+  surface them in Admin's Reviews page. They are a separate contribution type.
+- No Playwright tests were run; only static JavaScript syntax and diff checks
+  were performed, following the standing manual-testing preference.
+- Files modified: `src/place-media.js`, `src/place-photos.js`, `src/places.js`,
+  `functions/_place-photos.js`, `functions/api/place-photo.js`,
+  `functions/api/place-media.js`, `functions/api/places.js`, `schema.sql`,
+  `migrations/0056_place_photos.sql`, `index.html`, `styles.css`, `sw.js`,
+  `tests/17-place-media-layout.spec.js`, and media docs.
 
-### 2026-10-23 - Maps_v3 search surface cleanup
+### 2026-11-05 — Phone home visual consistency
 
-- Keep the expanded search field as one surface with a quiet idle border and a
-  restrained focus treatment; avoid a second visual outline around the input.
-- Home search results and its filter menu close when a click lands outside the
-  Home search section. Clicks inside the field, menu, or results remain active.
-- The Maps wider-map action is a distinct compact footer action with its icon,
-  label, and arrow only; its explanatory subtitle is hidden.
+- Place carousel footers share the Discover Places footer’s `surface-2` color
+  and compact title typography.
+- The phone home banner and Discover map card participate in the first-load
+  reveal instead of being visible before the rest of the home content.
+- All phone home section headings, including Explore Helsinki, use the same
+  initial reveal state.
+- On home scroll, the banner moves upward more slowly than the prayer card;
+  the parallax target is approximately 50% prayer-card overlap while keeping
+  the existing pull-down response.
+- The active phone navbar pill keeps one consistent horizontal silhouette across
+  destinations, without transform scaling that distorts its curvature.
+- Phone destination scroll bodies reserve the same bottom clearance as Home,
+  keeping the persistent navbar from covering the final Events, Places, or
+  Profile content.
+- The Maps_v3 build treats `.well-known` as optional because the generated
+  production branch intentionally omits that developer-only directory.
 
-**Files modified:** `Maps_v3/src/phone-pages.js`, `Maps_v3/src/styles/styles.css`,
-`Maps_v3/index.html`, `Maps_v3/sw.js`, and this log.
+### 2026-11-28 — Place banner images
 
-### 2026-10-23 - Maps_v3 search control refinement
+- Google rotates the Maps link-preview image URL. A cached URL then returns an HTML 403, and the browser blocks that response, so every place banner falls back to the placeholder.
+- Serve banner and gallery preview images from `/api/place-preview`. Confirm the cached Google URL still returns image bytes before using it, and replace it when Google has revoked it.
+- Keep the placeholder when neither the cached URL nor a fresh Maps preview returns an image.
 
-- Home Filter is an icon-only button with an accessible label; remove the
-  visible text and arrow so the search field stays compact.
-- Suppress the global input inset focus ring inside Home search. The field now
-  keeps one outer focus treatment instead of a second rectangle around text.
-- Keep the wider-map action as a flat dropdown footer separated by a divider;
-  do not put a rounded card inside the result card.
+### 2026-11-28 — Banner reveal and minimap expand
 
-**Files modified:** `Maps_v3/index.html`, `Maps_v3/src/styles/styles.css`,
-`Maps_v3/sw.js`, and this log.
+- Show the category thumbnail immediately when a place or event opens. Crossfade the Google banner over it when the photo arrives, and keep the thumbnail when no photo is available.
+- Each place and event minimap has an icon-only expand control in the top-right corner. It closes the detail sheet, opens that location on the phone map page, and keeps the existing enlarged pin highlight until another pin or the map background is tapped.
+- After the map page slides in, the camera flies from the surrounding area into the place, then the pin pops into its highlighted size. Reduced motion jumps directly to the place.
 
-### 2026-10-23 - Maps_v3 compact search controls
+### 2026-11-28 — Home and list loading
 
-- Home Filter follows the Places page compact search affordance: a small bare
-  funnel glyph, no colored icon tile, and no visible label or arrow.
-- The wider-map footer stays inside the existing result surface but uses a
-  shorter row, smaller icon, and tighter padding than place suggestions.
+- Async content uses the existing shimmer skeleton, sized to the card it replaces. Home prayer, nearby places, and community events no longer show "Loading…" text or an empty rail.
+- The first two home place photos load eagerly. Later carousel photos, review photos, and profile review photos stay lazy. The place-detail banner still shows the category thumbnail immediately and crossfades the Google photo over it.
+- Reduced motion keeps the skeleton in place and stops the shimmer.
 
-**Files modified:** `Maps_v3/index.html`, `Maps_v3/src/styles/styles.css`,
-`Maps_v3/sw.js`, and this log.
+### 2026-11-28 — Cached place preview images
 
-### 2026-10-23 - Maps_v3 search-only Home control
+- Store each Google link-preview image in the existing `MEDIA` R2 bucket at `place-previews/{placeId}`.
+- Serve that object from `/api/place-preview`. Refresh it from Google only after 30 days, and keep the stored image when Google rate-limits or revokes the old URL.
 
-- Home search is a single search field with no filter button or filter menu.
-- The wider-map action is a thinner text-and-arrow footer with no leading icon.
-- Do not bump Maps_v3 cache versions during UI edits; update cache versions only
-  when pushing code.
+### 2026-11-28 — Places city headers stay below the action bar
 
-### 2026-10-23 - Maps_v3 scope action cleanup
+- The desktop Places action bar stays visible while the list scrolls. City and group headers pin directly beneath it.
+- On phone, keep the earlier city-header snap: one active header sticks below the action bar and moves with that bar through its existing transform. Do not recalculate a sticky offset for every scroll frame.
 
-- Both wider-map and directory search actions are text-and-arrow rows without leading icons.
-- Keep both action rows vertically centered within the shared search result boundary.
-- Home search clear control uses the neutral text color instead of the browser default.
+### 2026-11-28 — Prayer card names
 
-### 2026-10-23 - Maps_v3 transient window navigation motion
+- Remove the prayer-name skeleton once the times load. Leaving the shimmer class on the loaded name paints a pale pill over the letters.
 
-- All transient phone windows use the Qibla interaction: the navbar remains above the window layer, gracefully scales and fades out on open, then returns on close.
-- Include timeline and profile detail windows in the shared window behavior; keep the Events destination page navbar visible.
+### 2026-11-29 — Gallery fill and banner fallback
 
-### 2026-10-23 - Maps_v3 Places and Events action-bar motion
+- A weekly job fills stored Google gallery photos, shortest listings first, and stops at 200 Place Photo downloads. After every place that can reach 3 photos has done so, leftover budget keeps adding one more photo per place, up to the 10 photos Google returns.
+- The first run is 1 January 2027. A scheduled or manual run before that date stores nothing. From that Friday the job repeats every 7 days.
+- The place banner uses the stored Google link preview. When that preview is missing and the gallery has photos, the first gallery photo is the banner until the preview exists again.
+- Link-preview bytes are refreshed from a local machine. GitHub-hosted runners are not used for that refresh.
 
-- Places and Events filter action bars should react directly to scroll movement with a faster, smoother response.
-- Keep live movement scroll-driven, then settle to the final state with the shared 300 ms phone chrome transition.
-### 2026-10-23 - Maps_v3 bounded Places and Events scrolling
+### 2026-11-29 — Stored Google gallery photos
 
-- Keep the original Places and Events phone scroll containers; action-bar motion must not resize them.
+- Desktop Profile has no settings button and no "Menu and settings" row. Those controls stay on phone, where Profile does not show the desktop menu.
+- The place and event banner slot is mandatory. It keeps its 21:9 height from the first frame, shows the shimmer while the photo loads, and falls back to the category thumbnail. It is never removed or collapsed.
+- Place photo galleries use copies stored in the MEDIA R2 bucket at `place-gallery/{placeId}/`. The photo section, expanded viewer, and link-preview banner each show the same Google G on those images. The mark stays visible even when the listing has no Maps link.
+- Google's photo list does not include menu, food, or interior labels, so those types are not invented for stored photos.
 
-### 2026-10-23 - Maps_v3 home spacing
+### 2026-11-28 — Directions from a Places-page place
 
-- Place the home search field before the next-prayer card.
-- Remove the divider beneath the home greeting and name.
-
-### 2026-10-23 - Maps_v3 prayer card surface
-
-- Match the prayer card background to the active bright navbar pill using the shared light/dark `--accent` token.
-- Use the shared `--on-accent` contrast for its contents.
-
-
-### 2026-10-23 - Events navbar and settled scroll geometry
-
-- Keep the Events destination page navbar visible; only transient detail and form windows hide it.
-- Do not change the Places or Events scroll viewport geometry during action-bar motion.
-
-### 2026-10-23 - Maps_v3 carousel place color
-
-- Keep Home carousel icons tied to the existing place type colors while leaving card surfaces neutral.
-
-### 2026-10-23 - Maps_v3 home quick filter color
-
-- Keep quick filters aligned with the food, mosque, event, and service colors; label the food filter “Food.”
-
-### 2026-10-23 - Maps_v3 event-only map markers
-
-- Keep custom event markers separate from place pins, and hide them while a place filter is active.
-
-### 2026-10-23 - Maps_v3 navigation overview
-
-- Keep navigation in a flat route overview with live progress and location updates; hide the live-camera controls and floating turn badges.
-
-### 2026-10-23 - Maps_v3 navigation map focus
-
-- During navigation, show only the origin, destination, and updating current-location marker; hide directory pins, event pins, waypoints, and map editing/layer controls.
+- Directions from a place opened on the Places page opens the directions panel on the map, the same as a place opened from the map.
+- Closing that place for directions does not reopen the Places list.

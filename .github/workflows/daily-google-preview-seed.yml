@@ -43,12 +43,12 @@ jobs:
           mkdir -p .tmp
           wrangler d1 execute halal-finder-db --remote --json \
             --command "SELECT id, google_info FROM places WHERE disabled = 0" \
-            --config Maps_v3/wrangler.toml \
+            --config Maps/wrangler.toml \
             --yes > .tmp/preview-state.json
 
       - name: Fetch previews from the GitHub runner
         run: |
-          node Maps_v3/scripts/seed-google-previews.mjs \
+          node Maps/scripts/seed-google-previews.mjs \
             --state .tmp/preview-state.json \
             --sql .tmp/google-preview-seed.sql \
             --results .tmp/google-preview-results.json
@@ -63,7 +63,7 @@ jobs:
           if [ -s .tmp/google-preview-seed.sql ]; then
             wrangler d1 execute halal-finder-db --remote \
               --file .tmp/google-preview-seed.sql \
-              --config Maps_v3/wrangler.toml \
+              --config Maps/wrangler.toml \
               --yes
           else
             echo "No preview updates generated."

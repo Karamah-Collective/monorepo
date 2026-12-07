@@ -14,7 +14,6 @@ A community-driven Progressive Web App for discovering halal food, shops, and pr
   - [Place Discovery & Filtering](#place-discovery--filtering)
   - [Search & Geocoding](#search--geocoding)
   - [Directions & Routing](#directions--routing)
-  - [Turn-by-Turn Navigation](#turn-by-turn-navigation)
   - [Prayer Times & Qibla](#prayer-times--qibla)
   - [Eid Prayer Locations](#eid-prayer-locations)
   - [Community Features](#community-features)
@@ -31,6 +30,7 @@ A community-driven Progressive Web App for discovering halal food, shops, and pr
 - [CSS & Design System](#css--design-system)
 - [Testing](#testing)
 - [Deployment](#deployment)
+- [Fill missing Google gallery photos](#fill-missing-google-gallery-photos)
 - [Contributing](#contributing)
 
 ---
@@ -191,7 +191,7 @@ The Directions panel is a bottom sheet that supports four travel modes and provi
 - Origin marker (green dot), destination marker (red pin)
 - Route polyline in mode-specific color
 - Alternative routes in lighter opacity
-- Active step highlighting during navigation
+- Active step highlighting in the route preview
 
 **Origin/Destination Picking:**
 - Click any marker or the map to set origin or destination in pick mode
@@ -206,22 +206,12 @@ The Directions panel is a bottom sheet that supports four travel modes and provi
 **Route Snackbar:**
 - Compact summary card (duration, distance, departure time) visible when the full Directions sheet is collapsed
 
----
-
-### Turn-by-Turn Navigation
-
-A full voice + visual turn-by-turn navigator built on top of OSRM step data and the Web Speech API.
-
-**Features:**
-- Parses OSRM / OTP step maneuvers (turn left, continue, arrive, etc.)
-- Announces upcoming maneuvers via `SpeechSynthesisUtterance`:
-  - "In 200 metres, turn right onto Fleminginkatu"
-  - "You have arrived at your destination"
-- Highlights the current step's road segment on the map in real time
-- Tracks user position via `watchPosition`; detects when the user is off-route
-- Pause/resume without clearing the route
-- Auto-dismiss when the destination geofence is entered
-- **Mosque alert** — when arriving near a mosque during a prayer window, highlights the nearest mosque with a contextual notification
+**Live Navigation:**
+- OsmAnd-inspired route following for walking, cycling, and driving routes
+- GPS positions are projected onto the route with accuracy-aware tolerance, look-ahead progress, wrong-way detection, off-route recalculation, and arrival detection
+- The map camera follows a fixed on-screen location puck; manual map gestures pause following until the recenter control is used
+- Turn HUD, optional Web Speech prompts, route progress, route overview, and a left-side speedometer
+- Local testing: press `Shift+G` to toggle the GPS simulator, then `Shift+click` the map to move the simulated position; `window.__manarahGpsSim.setLocation(lat, lng, accuracy)` is available for deterministic browser tests
 
 ---
 
@@ -389,7 +379,6 @@ A `localStorage` flag prevents the tutorial from showing again on return visits.
 | Alt Geocoding | Digitransit Geocoding API | Transit-aware |
 | Prayer Times | Aladhan REST API | 5 daily prayers + Ramadan |
 | Transit Stops | Overpass API + local cache | 10 498 stops pre-cached |
-| Voice | Web Speech API | Turn-by-turn announcements |
 | Compass | DeviceOrientationEvent | Qibla bearing |
 | Serverless | Cloudflare Pages Functions | 7 API functions |
 | Data Persistence | Cloudflare D1 | Places, reviews, contact, saved account data |
@@ -427,7 +416,6 @@ Maps/
 │   │
 │   ├── places.js               # Place markers, popups, filtering, favorites (4 436 lines)
 │   ├── directions.js           # Routing — transit, OSRM, UI, waypoints (2 516 lines)
-│   ├── navigation.js           # Turn-by-turn voice/visual navigator (2 581 lines)
 │   ├── search.js               # Search bar, geocoding, dropped pins (483 lines)
 │   ├── prayer.js               # Prayer times, Ramadan, Qibla launcher (332 lines)
 │   ├── qibla.js                # Qibla compass (DeviceOrientationEvent) (239 lines)
@@ -436,7 +424,6 @@ Maps/
 │   ├── wishlist.js             # Feature request board (403 lines)
 │   ├── contact.js              # Contact form overlay (278 lines)
 │   ├── transit-stops.js        # Transit stop rendering + Overpass API (787 lines)
-│   ├── gps-sim.js              # Dev-only location simulator (443 lines)
 │   ├── tutorial.js             # 10-step first-run spotlight tour (520 lines)
 │   ├── icons.js                # SVG helpers, PLACE_CONFIG, color definitions (331 lines)
 │   ├── utils.js                # Toast, sheets, clipboard, crypto, haversine (1 302 lines)
@@ -494,7 +481,7 @@ Maps/
 1. Registers the service worker (skipped on `localhost` in dev)
 2. Imports and initializes core modules synchronously: `map-init`, `directions`, `navigation`, `places`, `search`
 3. After the map fires its `load` event, lazy-loads non-critical modules:
-   - `transit-stops`, `prayer`, `map-style-editor`, `contact`, `eid-prayers`, `gps-sim`, `wishlist`
+   - `transit-stops`, `prayer`, `map-style-editor`, `contact`, `eid-prayers`, `wishlist`
 4. Applies the **fast-tap handler** — synthesizes immediate `click` events on touch interactions to eliminate the 300 ms mobile delay
 5. Prevents pinch-zoom outside the map container (iOS Safari workaround)
 6. Wires up the privacy overlay and tools toggle
@@ -586,10 +573,6 @@ npx serve .
 
 The app is served from `http://localhost:3000`. MapLibre tiles, OSRM, and Nominatim work without a key. Digitransit and reCAPTCHA require the keys from step 3.
 
-**5. (Optional) GPS Simulator**
-
-A dev-only GPS simulator is included (`src/gps-sim.js`). It is lazy-loaded only when `location.hostname === 'localhost'`. Use it to simulate walking/driving routes without leaving your desk — open the GPS Sim panel from the settings overlay.
-
 ### Running Tests
 
 ```bash
@@ -597,38 +580,6 @@ npx playwright test
 ```
 
 Tests are in the `tests/` directory. 12 spec files × multiple scenarios = 1 005 tests covering DOM structure, map controls, places filtering, directions, prayer times, and mobile layout. Tests run against `localhost:3000` so the dev server must be running.
-
----
-
-## Native apps (Capacitor)
-
-Manarah ships as a PWA **and** as native iOS / Android apps wrapped in a
-Capacitor 8 shell (appId `com.karamahcollective.manarah`). The shell is
-`Maps/android/` + `Maps/ios/`; `capacitor.config.ts` points `webDir` at
-`dist/`, so the native app embeds the same static build Cloudflare serves.
-
-- **Status:** Android builds + runs on an emulator with the native plugins
-  wired (geolocation, share, deep links). iOS is scaffolded with a CI build
-  workflow (`.github/workflows/ios-build.yml`, macOS runner) but is **not yet
-  verified on Apple hardware** — that is gated on macOS CI + Apple credentials.
-  Tracked in `docs/CAPACITOR_PROGRESS.md`.
-- **Build & run (Android):**
-  ```bash
-  cd Maps
-  npm run build          # → dist/
-  npx cap sync android   # copies web build + plugins into the android shell
-  npx cap run android    # needs an emulator/booted device; JDK 21 required
-  ```
-- **Native-only code paths** are gated by `isNative()` from
-  `src/capacitor-bridge.js` (runtime `Capacitor` check, inert on web).
-- **Firebase:** the Android Firebase config (`android/app/google-services.json`)
-  holds live API keys and is **gitignored** — re-download it from the Firebase
-  console (Android SDK init) on each machine. iOS `GoogleService-Info.plist`
-  does **not** exist yet.
-- **Release guides:** `docs/PLAY_STORE_RELEASE.md` (Google Play) and
-  `docs/STORE_ASSETS.md` (store listings + privacy declarations). Web deploy
-  is unaffected — `android/`/`ios/` are kept out of the Cloudflare deploy
-  branches by the `DEPLOY_FILES` allowlist.
 
 ---
 
@@ -899,7 +850,67 @@ Tests run against Chrome, Firefox, Safari (WebKit), and Mobile Chrome by default
 
 ## Deployment
 
-The app is deployed to Cloudflare Pages via Git integration. Every push to `main` triggers a production build.
+Production is the Cloudflare Pages project `manarah-v3`. A push to `main` does
+not rebuild that site. Follow [DEPLOYMENT.md](../DEPLOYMENT.md): commit the
+reviewed source, then sync and push the generated `deploy` branch.
+
+The 844 stored gallery photos are already in the production R2 bucket
+`manarah-media`. They are not part of the Git build. After the gallery function
+in this working tree is released, opening a place reads those objects through
+`/api/place-gallery` and shows the Google G on each one. No Google request is
+needed for a photo that is already stored.
+
+## Fill missing Google gallery photos
+
+`scripts/fill_place_gallery.py` finds enabled places with fewer than the target
+number of photos in `place-gallery/{placeId}/`. It downloads only the missing
+photos, stores them in slots `1` through `10`, and skips a file when its SHA-256
+matches a photo already stored for that place. It also skips a repeated Google
+photo reference and a Google match more than 500 meters from the saved
+coordinates.
+
+The script reads `MAPS_API_KEY` and `CLOUDFLARE_API_TOKEN` from
+`Maps/.dev.vars`. It does not print either secret. Keep
+`--photo-budget` inside the unused part of the monthly 1,000 Place Photo cap.
+A stopped run resumes from the local temp state file. `kot.ITIS` (`cpzakb`)
+stays skipped unless you pass a different `--skip` list.
+
+```sh
+python Maps/scripts/fill_place_gallery.py --dry-run --target 3
+python Maps/scripts/fill_place_gallery.py --target 3 --photo-budget 60
+python Maps/scripts/fill_place_gallery.py --weekly --dry-run
+```
+
+Use `--reset-state` when you raise the target. More detail is in
+[Place media setup](docs/PLACE_MEDIA_SETUP.md).
+
+The weekly GitHub Action uses `--weekly`. It ignores places with no Google
+Maps link, sorts the rest from the fewest stored photos to the most, and stops
+at 200 Place Photo downloads. It first tries to reach 3 photos per place. Any
+budget left after that adds one more photo per place, then another, up to the
+10 photos Google returns. The job stays off until 1 January 2027, including a
+manual run. From that Friday it runs every 7 days. The workflow needs the
+`MAPS_API_KEY` repository secret. It reuses
+`CLOUDFLARE_DB_BACKUP_API_TOKEN` for D1 and R2.
+
+## Refresh link-preview banners locally
+
+`scripts/refresh_place_previews.py` replaces every `place-previews/{placeId}`
+object from the machine it runs on. Run it locally. A GitHub-hosted runner is
+rate-limited by Google on these page fetches, and this refresh does not use
+the Place Photo cap.
+
+```sh
+python Maps/scripts/refresh_place_previews.py --dry-run
+python Maps/scripts/refresh_place_previews.py
+```
+
+A stopped run continues from the local temp progress file. Pass
+`--reset-progress` to refresh every Maps-linked place again. When a place has
+no stored link preview, the app banner uses the first stored gallery photo
+until this script stores the preview.
+
+The app is deployed to Cloudflare Pages via Git integration.
 
 ### Build Command
 

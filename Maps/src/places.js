@@ -1,21 +1,99 @@
-import { isNative } from "./capacitor-bridge.js";
 import { focusMapPoint, map, scheduleMapViewportSync } from "./map-init.js";
 import { appSettingsReady, getAppSettings, getExpandedSearchTerms } from "./app-settings.js";
-import { PLACE_CONFIG, iconContent, makePlaceMarkerHTML, getThemeRailShopPurple, typeIcon } from "./icons.js";
-import { esc, escA, copyToClipboard, showToast, showActionToast, hideLoadingToast, buildShareUrl, shareUrl, encryptToken, decryptToken, _decodeLegacyToken, decodeCompactRoute, decodeCompactPin, initSheetDrag, animateSheetHeight, animateElementHeight, getSavedPins, removeSavedPin, haversineDistance, getTurnstileToken, requestLocation, getHomeLocation, getCurrentLocationState, showConfirmDialog, hasGeolocation, getCurrentPosition } from "./utils.js";
+import { PLACE_CONFIG, iconContent, makePlaceMarkerHTML, getThemeRailShopPurple, typeIcon, GOOGLE_G_LOGO_SVG } from "./icons.js";
+import { esc, escA, copyToClipboard, showToast, showActionToast, hideLoadingToast, buildShareUrl, shareUrl, encryptToken, decryptToken, _decodeLegacyToken, decodeCompactRoute, decodeCompactPin, initSheetDrag, animateSheetHeight, animateElementHeight, getSavedPins, removeSavedPin, haversineDistance, getTurnstileToken, requestLocation, getHomeLocation, getCurrentLocationState, showConfirmDialog, hasGeolocation, getCurrentPosition, isReduceMotionActive } from "./utils.js";
 import { TURNSTILE_SITE_KEY, isInsideFinland } from "./config.js";
 import { setActiveTab, refreshHeatmapSource, isHeatmapActive, syncHomeMarker, showCurrentLocation } from "./map-controls.js";
-import { dir, placeDestMarker, updateGoButton, openDirPanel, stopPick, loadSharedRoute, setFromPlacesContext, searchDirLocations } from "./directions.js";
+import { dir, placeDestMarker, updateGoButton, openDirPanel, stopPick, loadSharedRoute, setFromPlacesContext, searchDirLocations, resetDirectionsForNewRequest } from "./directions.js";
 import { track } from "./analytics.js";
 import { DAY_NAMES, DAY_NAMES_SHORT, FREQUENCY_OPTIONS, ORDINAL_OPTIONS, buildPattern, parsePattern, formatRecurrence, resolveOccurrences, nextOccurrence } from "./event-recurrence.js";
-import { getPlaceRating, buildStarDisplay, openReviewsOverlay, loadReviews, hydrateReviews, registerPlaceMediaAvailability } from "./reviews.js";
+import { getPlaceRating, buildStarDisplay, renderPlaceReviews, openPlaceReviewForm, openReviewsOverlay, loadReviews, hydrateReviews, registerPlaceMediaAvailability } from "./reviews.js";
+import { openPlacePhotoUpload } from "./place-photos.js";
 import { EVT } from "./events.js";
-import { addVerifiedVisit, getTimelineCooldown, peekTimelineEligibility } from "./timeline.js";
+import { addVerifiedEventVisit, addVerifiedVisit, eventHasEnded, eventHasOccurred, getTimelineCooldown, peekEventTimelineEligibility, peekTimelineEligibility } from "./timeline.js";
+import { clearPhoneWindowState, getPhonePage, goBackPhonePage, isPhone, navigatePhonePage, pushPhoneWindowState } from "./phone-pages.js";
+import { HSL_STYLE } from "./map-style.js";
 
 export let placesData = [];
 export let tagsData = {};
 export let eventsData = [];
 export let placesLoaded = false;
+let eventsLoaded = false;
+
+function _initStickyFormFooters() {
+  document.querySelectorAll("#suggest-form, #event-form, #edit-form, #wish-form, #contact-form").forEach((form) => {
+    const submit = form.querySelector("button[type=submit]");
+    if (!submit || form.querySelector(":scope > .form-scroll-body")) return;
+    const body = document.createElement("div");
+    body.className = "form-scroll-body";
+    const footer = document.createElement("div");
+    footer.className = "form-submit-footer";
+    [...form.children].forEach((child) => {
+      if (child !== submit && !child.classList.contains("form-legal")) body.append(child);
+    });
+    footer.append(submit);
+    const legal = form.querySelector(".form-legal");
+    if (legal) footer.append(legal);
+    form.replaceChildren(body, footer);
+  });
+}
+
+_initStickyFormFooters();
+
+function publishPhoneData(status = "ready") {
+  eventsLoaded = status === "ready" || status === "error";
+  window.HFPhoneData = {
+    getPlaces: () => placesData,
+    getEvents: () => eventsData,
+    status,
+  };
+  window.dispatchEvent(new Event("hf:places-data-ready"));
+}
+
+const _localPreviewHosts = new Set(["localhost", "127.0.0.1", "::1"]);
+
+function _isLocalPreview() {
+  return _localPreviewHosts.has(location.hostname);
+}
+
+function _localDemoEvents() {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const dateAfter = (days) => {
+    const date = new Date(today);
+    date.setDate(date.getDate() + days);
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  };
+  return [
+    { id: "local-test-past-1", title: "Past community breakfast", date: "2026-10-18", time: "10:00", endTime: "12:00", locationName: "Helsinki City Hall", city: "Helsinki", address: "Pohjoisesplanadi 11-13, Helsinki", lat: 60.1688, lng: 24.9521, description: "Past event fixture for testing the Past filter and attendance." },
+    { id: "local-test-past-2", title: "Past sisters gathering", date: "2026-10-20", time: "17:30", endTime: "19:00", placeId: "pa61kp", locationName: "Espoo Muslim Center", city: "Espoo", address: "Kuunkehä 2A, Espoo", lat: 60.1709733, lng: 24.7268367, description: "Past event fixture for testing attendance." },
+    { id: "local-test-past-3", title: "Past charity packing", date: "2026-10-21", time: "14:00", endTime: "16:00", locationName: "Vantaa City Hall", city: "Vantaa", address: "Asematie 7, Vantaa", lat: 60.2938, lng: 25.0373, description: "Past event fixture for testing attendance." },
+    { id: "local-test-today-10", title: "Morning coffee circle", date: "2026-10-22", time: "10:00", endTime: "11:00", locationName: "Oodi Helsinki Central Library", city: "Helsinki", address: "Töölönlahdenkatu 4, Helsinki", lat: 60.1731, lng: 24.9382, description: "Today-only fixture: 10:00–11:00 Finland time." },
+    { id: "local-test-today-12", title: "Lunch and learn", date: "2026-10-22", time: "12:00", endTime: "13:30", locationName: "Arabia Campus", city: "Helsinki", address: "Hämeentie 135, Helsinki", lat: 60.207, lng: 24.979, description: "Today-only fixture: 12:00–13:30 Finland time." },
+    { id: "local-test-today-14", title: "Community workshop", date: "2026-10-22", time: "14:00", endTime: "15:30", locationName: "Leppävaara Library", city: "Espoo", address: "Leppävaarankatu 9, Espoo", lat: 60.219, lng: 24.813, description: "Today-only fixture: 14:00–15:30 Finland time." },
+    { id: "local-test-today-16", title: "Family activity hour", date: "2026-10-22", time: "16:00", endTime: "18:00", locationName: "Tikkurila Library", city: "Vantaa", address: "Lummetie 4, Vantaa", lat: 60.294, lng: 25.038, description: "Today-only fixture: 16:00–18:00 Finland time." },
+    { id: "local-test-today-19", title: "Evening study circle", date: "2026-10-22", time: "19:00", endTime: "20:30", placeId: "tsatr6", locationName: "Masjid Al-Huda (Helsinki Islamic Center)", city: "Helsinki", address: "Veturitori 2, Helsinki", lat: 60.1997356, lng: 24.9375732, description: "Today-only fixture: 19:00-20:30 Finland time." },
+    { id: "local-test-today-21", title: "Late community talk", date: "2026-10-22", time: "21:00", endTime: "22:00", locationName: "Tampere Hall", city: "Tampere", address: "Yliopistonkatu 55, Tampere", lat: 61.494, lng: 23.775, description: "Today-only fixture: 21:00–22:00 Finland time." },
+    { id: "local-test-recurring", title: "Recurring Thursday circle", date: "2026-10-01", time: "18:00", endTime: "19:30", recurring: true, recurrence: "weekly:4", placeId: "cxjnht", locationName: "Suomen Islamilainen Yhdyskunta", city: "Helsinki", address: "Lönnrotinkatu 22, Helsinki", lat: 60.1646603, lng: 24.9342426, description: "Recurring fixture for testing attendance and one timeline entry per occurrence." },
+    { id: "local-demo-friday", title: "Friday gathering", date: dateAfter(1), time: "18:30", endTime: "20:00", placeId: "cxjnht", locationName: "Suomen Islamilainen Yhdyskunta", city: "Helsinki", address: "Lönnrotinkatu 22, Helsinki", lat: 60.1646603, lng: 24.9342426, description: "A weekly community gathering." },
+    { id: "local-demo-dinner", title: "Community dinner", date: dateAfter(4), time: "17:00", endTime: "20:30", locationName: "Teurastamo", city: "Helsinki", address: "Työpajankatu 2, Helsinki", lat: 60.188, lng: 24.977, description: "Food, conversation, and new connections." },
+    { id: "local-demo-women", title: "Women in the city", date: dateAfter(8), time: "12:00", endTime: "14:00", locationName: "Arabia Campus", city: "Helsinki", address: "Hämeentie 135, Helsinki", lat: 60.207, lng: 24.979, description: "A relaxed community conversation." },
+    { id: "local-demo-quran", title: "Quran study circle", date: dateAfter(2), time: "19:00", endTime: "20:30", placeId: "pa61kp", locationName: "Espoo Muslim Center", city: "Espoo", address: "Kuunkehä 2A, Espoo", lat: 60.1709733, lng: 24.7268367, description: "An open weekly study circle for all levels." },
+    { id: "local-demo-youth", title: "Youth workshop", date: dateAfter(6), time: "15:00", endTime: "17:00", locationName: "Leppävaara Library", city: "Espoo", address: "Leppävaarankatu 9, Espoo", lat: 60.219, lng: 24.813, description: "Creative activities, conversation, and community." },
+    { id: "local-demo-families", title: "Family afternoon", date: dateAfter(10), time: "13:00", endTime: "16:00", locationName: "Tikkurila Library", city: "Vantaa", address: "Lummetie 4, Vantaa", lat: 60.294, lng: 25.038, description: "An easygoing afternoon for families and neighbours." },
+    { id: "local-demo-charity", title: "Charity packing day", date: dateAfter(12), time: "10:00", endTime: "14:00", locationName: "Vantaa City Hall", city: "Vantaa", address: "Asematie 7, Vantaa", lat: 60.2938, lng: 25.0373, description: "Help prepare food parcels for local families." },
+    { id: "local-demo-bookclub", title: "Muslim authors book club", date: dateAfter(15), time: "18:00", endTime: "19:30", locationName: "Turku Main Library", city: "Turku", address: "Linnankatu 2, Turku", lat: 60.451, lng: 22.266, description: "A monthly discussion of Muslim writers and stories." },
+    { id: "local-demo-foodwalk", title: "Halal food walk", date: dateAfter(18), time: "16:00", endTime: "19:00", locationName: "Turku Market Square", city: "Turku", address: "Eerikinkatu 10, Turku", lat: 60.451, lng: 22.267, description: "Discover local halal food spots together." },
+    { id: "local-demo-newcomers", title: "Newcomers coffee", date: dateAfter(20), time: "11:00", endTime: "13:00", locationName: "Tampere Hall", city: "Tampere", address: "Yliopistonkatu 55, Tampere", lat: 61.494, lng: 23.775, description: "Meet people and find your footing in a new city." },
+    { id: "local-demo-art", title: "Community art evening", date: dateAfter(23), time: "18:30", endTime: "21:00", locationName: "Tampere Art Museum", city: "Tampere", address: "Puutarhakatu 34, Tampere", lat: 61.498, lng: 23.751, description: "An evening of art, tea, and conversation." },
+    { id: "local-demo-sisters", title: "Sisters circle", date: dateAfter(26), time: "17:30", endTime: "19:00", placeId: "tsatr6", locationName: "Masjid Al-Huda (Helsinki Islamic Center)", city: "Helsinki", address: "Veturitori 2, Helsinki", lat: 60.1997356, lng: 24.9375732, description: "A welcoming space for reflection and community." },
+  ];
+}
+
+function _eventsForEnvironment(events) {
+  if (Array.isArray(events) && events.length) return events;
+  return _isLocalPreview() ? _localDemoEvents() : (Array.isArray(events) ? events : []);
+}
 
 const METRES_PER_KILOMETRE = 1000;
 
@@ -148,6 +226,9 @@ function activePromos(place) {
 let placeMarkers = [];
 let savedPinMarkers = [];
 let eventOnlyMarkers = [];
+let _renderedSavedMarkerStateKey = null;
+let _activeEventDetailId = null;
+let _activeEventPlaceId = null;
 
 // Sort subtag arrays (e.g. cuisine) alphabetically by label.
 // Called after every tagsData assignment so all consumers get sorted data.
@@ -160,12 +241,47 @@ function sortSubtags() {
   }
 }
 let _activePlaceSheetId = null;
+let _mapFocusPlaceId = null;
+let _mapFocusEventId = null;
+let _mapFocusToken = 0;
 let _activePlaceSheetReviewsListener = null;
 let _activePlaceSheetMediaListener = null;
+const _detailLocationMaps = { place: null, event: null };
+const _detailLocationObservers = { place: null, event: null };
+const DETAIL_MAP_VISIBILITY_THRESHOLD = 0.85;
+const DETAIL_MAP_INITIAL_ZOOM = 2;
+const DETAIL_MAP_MIN_ZOOM = 11;
+const DETAIL_MAP_MAX_ZOOM = 19;
+const DETAIL_MAP_TARGET_ZOOM = 13;
+const DETAIL_MAP_CAMERA_DURATION = 900;
+const DETAIL_MAP_MARKER_INSET = 20;
+const PLACE_REVIEW_RETURN_KEY = "hf:place-review-return";
+
+window.addEventListener(EVT.AUTH_CHANGED, (event) => {
+  if (!isPhone()) return;
+  if (!event.detail?.account) return;
+  let intent;
+  try { intent = JSON.parse(sessionStorage.getItem(PLACE_REVIEW_RETURN_KEY) || "null"); } catch { /* stale session value */ }
+  if (!intent?.placeId) return;
+  try { sessionStorage.removeItem(PLACE_REVIEW_RETURN_KEY); } catch { /* session storage may be unavailable */ }
+  const resume = () => {
+    const place = placesData.find((item) => String(item.id) === String(intent.placeId));
+    if (!place) return;
+    openPlaceSheet(place);
+    const section = placeSheetBody.querySelector(`.pp-reviews-detail[data-place-id="${CSS.escape(String(place.id))}"]`);
+    if (section) _scrollPlaceReviewsIntoView(section);
+    if (section) openPlaceReviewForm(section, place.id, place.name);
+  };
+  if (placesLoaded) resume();
+  else window.addEventListener("hf:places-data-ready", resume, { once: true });
+});
+window.addEventListener(EVT.PHONE_PAGE_CHANGED, (event) => {
+  if (event.detail?.previousPage !== "profile" || event.detail?.page === "profile") return;
+  try { sessionStorage.removeItem(PLACE_REVIEW_RETURN_KEY); } catch { /* session storage may be unavailable */ }
+});
 export let activeTypeFilter = "all";
 export let activeTagFilters = new Set();
 
-const _CLOSE_ICON_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>`;
 const _BACK_ICON_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>`;
 // Contact action-row button icon (phone) — reuses the exact path from the existing
 // .pp-contact row's tel: link icon.
@@ -233,6 +349,7 @@ function _placeCssColor(type, fallback) {
 
 const placeSheetEl = document.getElementById("place-sheet");
 const placeSheetTitle = document.getElementById("place-sheet-title");
+const placeSheetToolbarEl = document.getElementById("place-sheet-toolbar");
 const placeSheetBody = document.getElementById("place-sheet-body");
 // Pinned action row (Directions/Call/Share/Edit) — a sibling of the scrollable
 // #place-sheet-body, not a child of it, so it never scrolls out of reach when
@@ -241,6 +358,299 @@ const placeSheetActionsEl = document.getElementById("place-sheet-actions");
 const placeSheetCloseBtn = document.getElementById("place-sheet-close");
 const placeSheetScrim = document.getElementById("scrim");
 let _placeSheetFromListScrollTop = null;
+
+function _scrollPlaceReviewsIntoView(section) {
+  const bodyRect = placeSheetBody.getBoundingClientRect();
+  placeSheetBody.scrollTo({
+    top: placeSheetBody.scrollTop + section.getBoundingClientRect().top - bodyRect.top,
+    behavior: document.documentElement.classList.contains("reduce-motion") ? "auto" : "smooth",
+  });
+}
+
+function _markGoogleBanner(banner, mapsUrl) {
+  if (!banner || banner.querySelector(".detail-banner-provider")) return;
+  const provider = document.createElement("a");
+  provider.className = "detail-banner-provider pp-media-provider";
+  provider.href = mapsUrl || "https://maps.google.com";
+  provider.target = "_blank";
+  provider.rel = "noopener noreferrer";
+  provider.translate = false;
+  provider.setAttribute("aria-label", "View on Google Maps");
+  provider.title = "Google Maps";
+  provider.innerHTML = GOOGLE_G_LOGO_SVG;
+  provider.addEventListener("click", (event) => event.stopPropagation());
+  banner.append(provider);
+}
+
+function _loadDetailBanner(banner, place, placeholderCategory) {
+  if (!banner) return;
+  banner.disabled = true;
+  banner.classList.add("detail-banner--loading");
+  banner.setAttribute("aria-busy", "true");
+  const category = placeholderCategory || (place?.type === "restaurant" ? "Food" : SERVICE_TYPES.has(place?.type) ? "Services" : "Spaces");
+  const placeholders = ["Light", "Dark"].map((theme) => {
+    const filename = `Manarah_${category}_${theme}_21x9`;
+    const picture = document.createElement("picture");
+    picture.className = `detail-banner-placeholder detail-banner-placeholder--${theme.toLowerCase()}`;
+    const source = document.createElement("source");
+    source.type = "image/webp";
+    source.srcset = `/assets/placeholders/WEBP/${filename}.webp`;
+    const image = document.createElement("img");
+    image.className = "detail-banner-image detail-banner-image--placeholder";
+    image.src = `/assets/placeholders/PNG/${filename}.png`;
+    image.alt = "";
+    image.setAttribute("aria-hidden", "true");
+    image.decoding = "sync";
+    image.loading = "eager";
+    image.fetchPriority = "high";
+    picture.append(source, image);
+    return picture;
+  });
+  banner.replaceChildren(...placeholders);
+  if (!place) {
+    banner.classList.remove("detail-banner--loading");
+    banner.classList.add("detail-banner--placeholder");
+    banner.removeAttribute("aria-busy");
+    banner.setAttribute("aria-label", "No photo available");
+    return;
+  }
+  banner.setAttribute("aria-label", "Loading place photo");
+
+  import("./place-media.js")
+    .then(async ({ loadGooglePlacePreview, openPlacePhotoFromBanner }) => {
+      const preview = await loadGooglePlacePreview(place);
+      if (!banner.isConnected) return;
+      if (!preview?.src) {
+        banner.classList.remove("detail-banner--loading");
+        banner.classList.add("detail-banner--placeholder");
+        banner.removeAttribute("aria-busy");
+        banner.setAttribute("aria-label", "No photo available");
+        return;
+      }
+      const image = new Image();
+      image.className = "detail-banner-image detail-banner-image--photo";
+      image.alt = "";
+      image.setAttribute("aria-hidden", "true");
+      image.decoding = "async";
+      image.loading = "eager";
+      image.fetchPriority = "high";
+      image.referrerPolicy = "no-referrer";
+      image.addEventListener("error", () => {
+        if (!banner.isConnected) return;
+        banner.classList.remove("detail-banner--loading");
+        banner.classList.add("detail-banner--placeholder");
+        banner.removeAttribute("aria-busy");
+        banner.setAttribute("aria-label", "No photo available");
+      }, { once: true });
+      image.addEventListener("load", () => {
+        if (!banner.isConnected) return;
+        banner.append(image);
+        const reveal = () => {
+          if (!banner.isConnected) return;
+          banner.classList.add("detail-banner--photo");
+          banner.classList.remove("detail-banner--loading", "detail-banner--placeholder");
+          banner.removeAttribute("aria-busy");
+          banner.disabled = false;
+          banner.setAttribute("aria-label", category === "Events" ? "View event venue photo" : `View photos of ${place.name}`);
+        };
+        _markGoogleBanner(banner, preview.sourceUrl);
+        if (isReduceMotionActive()) reveal();
+        else requestAnimationFrame(reveal);
+        banner.addEventListener("click", (event) => {
+          event.stopPropagation();
+          void openPlacePhotoFromBanner(place, preview.src, banner).catch(() => {});
+        });
+      }, { once: true });
+      image.src = preview.src;
+    })
+    .catch(() => {
+      if (!banner.isConnected) return;
+      banner.classList.remove("detail-banner--loading");
+      banner.classList.add("detail-banner--placeholder");
+      banner.removeAttribute("aria-busy");
+      banner.setAttribute("aria-label", "No photo available");
+    });
+}
+
+function _buildDetailContactPills({ phone, website, mapsUrl, eventUrl } = {}) {
+  const row = document.createElement("div");
+  row.className = "pp-contact";
+  const add = (href, label, external = false, title = label) => {
+    const link = document.createElement("a");
+    link.className = "pp-contact-link";
+    link.href = href;
+    link.title = title;
+    link.setAttribute("aria-label", label);
+    if (external) {
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+    }
+    const text = document.createElement("span");
+    text.className = "pp-contact-label";
+    text.textContent = label;
+    link.append(text);
+    row.append(link);
+  };
+  if (phone) add(`tel:${phone}`, "Call", false, `Call ${phone}`);
+  if (website) add(website, "Website", true);
+  if (mapsUrl) add(mapsUrl, "Google Maps", true);
+  if (eventUrl) add(eventUrl, "Event page", true);
+  return row.childElementCount ? row : null;
+}
+
+function _createDetailLocationSection(name, latValue, lngValue, focus = {}) {
+  if (!window.maplibregl || latValue == null || lngValue == null) return null;
+  const lat = Number(latValue);
+  const lng = Number(lngValue);
+  if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180) return null;
+
+  const section = document.createElement("section");
+  section.className = "timeline-section";
+  const label = document.createElement("div");
+  label.className = "menu-section-label";
+  label.textContent = "Location";
+  const frame = document.createElement("div");
+  frame.className = "detail-location-frame";
+  const map = document.createElement("div");
+  map.className = "pf-timeline-map detail-location-map";
+  map.setAttribute("role", "region");
+  map.setAttribute("aria-label", `Map showing ${name}`);
+  const expand = document.createElement("button");
+  expand.type = "button";
+  expand.className = "detail-map-expand";
+  expand.setAttribute("aria-label", `Open ${name} on the map`);
+  expand.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>`;
+  expand.addEventListener("click", (event) => {
+    event.stopPropagation();
+    window.dispatchEvent(new CustomEvent(EVT.PHONE_MAP_FOCUS, {
+      detail: { lat, lng, name, placeId: focus.placeId || "", eventId: focus.eventId || "" },
+    }));
+  });
+  frame.append(map, expand);
+  section.append(label, frame);
+  return { section, map, lat, lng, name };
+}
+
+function _getDetailMapBounds(map, lng, lat) {
+  const container = map.getContainer();
+  const width = container.clientWidth;
+  const height = container.clientHeight;
+  if (width <= DETAIL_MAP_MARKER_INSET * 2 || height <= DETAIL_MAP_MARKER_INSET * 2) return null;
+
+  const centerX = width / 2;
+  const centerY = height / 2;
+  const markerPoint = map.project([lng, lat]);
+  const markerMinX = DETAIL_MAP_MARKER_INSET;
+  const markerMaxX = width - DETAIL_MAP_MARKER_INSET;
+  const markerMinY = DETAIL_MAP_MARKER_INSET;
+  const markerMaxY = height - DETAIL_MAP_MARKER_INSET;
+  const centerAtMarkerLeft = [
+    centerX + markerPoint.x - markerMinX,
+    centerY + markerPoint.y - centerY,
+  ];
+  const centerAtMarkerRight = [
+    centerX + markerPoint.x - markerMaxX,
+    centerY + markerPoint.y - centerY,
+  ];
+  const centerAtMarkerTop = [
+    centerX + markerPoint.x - centerX,
+    centerY + markerPoint.y - markerMinY,
+  ];
+  const centerAtMarkerBottom = [
+    centerX + markerPoint.x - centerX,
+    centerY + markerPoint.y - markerMaxY,
+  ];
+  const west = map.unproject([centerAtMarkerRight[0] - width / 2, centerAtMarkerRight[1]]).lng;
+  const east = map.unproject([centerAtMarkerLeft[0] + width / 2, centerAtMarkerLeft[1]]).lng;
+  const north = map.unproject([centerAtMarkerBottom[0], centerAtMarkerBottom[1] - height / 2]).lat;
+  const south = map.unproject([centerAtMarkerTop[0], centerAtMarkerTop[1] + height / 2]).lat;
+  return [[Math.min(west, east), Math.min(south, north)], [Math.max(west, east), Math.max(south, north)]];
+}
+
+function _mountDetailLocationMap(kind, preview) {
+  if (!preview) return;
+  const sheet = kind === "place" ? placeSheetEl : _eventDetailEl;
+  requestAnimationFrame(() => {
+    if (!preview.map.isConnected || sheet.hidden || sheet.classList.contains("shut") || !window.maplibregl) return;
+    _clearDetailLocationMap(kind);
+    const scrollRoot = preview.section.closest("#place-sheet-body, #event-detail-body");
+    const canObserve = Boolean(scrollRoot && typeof window.IntersectionObserver === "function");
+    let fullyVisible = false;
+    let mapLoaded = false;
+    let hasAnimated = false;
+    const map = new window.maplibregl.Map({
+      container: preview.map,
+      style: HSL_STYLE,
+      center: [preview.lng, preview.lat],
+      zoom: canObserve ? DETAIL_MAP_INITIAL_ZOOM : DETAIL_MAP_TARGET_ZOOM,
+      minZoom: canObserve ? 0 : DETAIL_MAP_MIN_ZOOM,
+      maxZoom: DETAIL_MAP_MAX_ZOOM,
+      touchPitch: false,
+      attributionControl: false,
+    });
+    _detailLocationMaps[kind] = map;
+    const updateMapBoundary = () => {
+      if (_detailLocationMaps[kind] !== map) return;
+      const bounds = _getDetailMapBounds(map, preview.lng, preview.lat);
+      if (bounds) map.setMaxBounds(bounds);
+    };
+    // Native maxBounds keeps the marker in view without fighting the active touch gesture.
+    map.on("zoom", updateMapBoundary);
+    map.on("resize", updateMapBoundary);
+    updateMapBoundary();
+    let observer = null;
+    const animateWhenVisible = () => {
+      if (!canObserve || !fullyVisible || !mapLoaded || hasAnimated || _detailLocationMaps[kind] !== map) return;
+      hasAnimated = true;
+      observer?.disconnect();
+      if (_detailLocationObservers[kind] === observer) _detailLocationObservers[kind] = null;
+      map.easeTo({ zoom: DETAIL_MAP_TARGET_ZOOM, duration: isReduceMotionActive() ? 0 : DETAIL_MAP_CAMERA_DURATION });
+      map.once("moveend", () => {
+        if (_detailLocationMaps[kind] !== map) return;
+        map.setMinZoom(DETAIL_MAP_MIN_ZOOM);
+        updateMapBoundary();
+      });
+    };
+    if (canObserve) {
+      observer = new window.IntersectionObserver(([entry]) => {
+        fullyVisible = entry.isIntersecting && entry.intersectionRatio >= DETAIL_MAP_VISIBILITY_THRESHOLD;
+        animateWhenVisible();
+      }, { root: scrollRoot, threshold: DETAIL_MAP_VISIBILITY_THRESHOLD });
+      _detailLocationObservers[kind] = observer;
+      observer.observe(preview.map);
+    }
+    const markerEl = document.createElement("span");
+    markerEl.className = "pf-timeline-map-marker";
+    markerEl.setAttribute("aria-label", preview.name);
+    markerEl.title = preview.name;
+    new window.maplibregl.Marker({ element: markerEl, anchor: "center" })
+      .setLngLat([preview.lng, preview.lat])
+      .addTo(map);
+    map.once("load", () => {
+      if (_detailLocationMaps[kind] !== map) return;
+      map.resize();
+      mapLoaded = true;
+      updateMapBoundary();
+      animateWhenVisible();
+    });
+  });
+}
+
+function _clearDetailLocationMap(kind) {
+  _detailLocationObservers[kind]?.disconnect();
+  _detailLocationObservers[kind] = null;
+  _detailLocationMaps[kind]?.remove();
+  _detailLocationMaps[kind] = null;
+}
+
+function _restorePlacesAfterPlaceClose(scrollTop) {
+  if (scrollTop === null) return;
+  openPlacesSheet();
+  requestAnimationFrame(() => {
+    const scrollEl = document.getElementById("places-scroll");
+    if (scrollEl) scrollEl.scrollTop = scrollTop;
+  });
+}
 
 /**
  * Highlight the marker for the given place id as "selected" (mk-selected)
@@ -258,8 +668,21 @@ function _setActiveMarker(placeId) {
   if (el) el.classList.add("mk-selected");
 }
 
+function _focusedMarkerId() {
+  return _activePlaceSheetId || _mapFocusPlaceId || (_activeEventDetailId ? _activeEventPlaceId : null);
+}
+
+function _setActiveEventMarker(eventId) {
+  document.querySelectorAll(".event-mk-wrap.event-mk-selected").forEach((el) => el.classList.remove("event-mk-selected"));
+  if (eventId == null) return;
+  const el = document.querySelector(`.event-mk-wrap[data-event-id="${CSS.escape(String(eventId))}"]`);
+  if (el) el.classList.add("event-mk-selected");
+}
+
 /** Close the place-detail sheet and clear its active-marker tracking state. */
 export function closePlaceSheet() {
+  _clearDetailLocationMap("place");
+  const placesScrollTop = _placeSheetFromListScrollTop;
   if (placeSheetEl._animCleanup) { clearTimeout(placeSheetEl._animCleanup); placeSheetEl._animCleanup = null; }
   if (placeSheetEl._hideTimeout) { clearTimeout(placeSheetEl._hideTimeout); placeSheetEl._hideTimeout = null; }
   if (_activePlaceSheetReviewsListener) {
@@ -271,10 +694,12 @@ export function closePlaceSheet() {
     _activePlaceSheetMediaListener = null;
   }
   _activePlaceSheetId = null;
+  clearPhoneWindowState();
   _placeSheetFromListScrollTop = null;
-  _setActiveMarker(null);
+  _setActiveMarker(_mapFocusPlaceId);
   placeSheetSnap.close();
   placeSheetScrim.classList.add("hide");
+  _restorePlacesAfterPlaceClose(placesScrollTop);
   placeSheetEl._hideTimeout = setTimeout(() => {
     placeSheetEl.hidden = true;
     placeSheetSnap.cleanup();
@@ -282,29 +707,13 @@ export function closePlaceSheet() {
   }, 400);
 }
 
-function _resetPlaceSheetCloseButton() {
-  placeSheetCloseBtn.setAttribute("aria-label", "Close");
-  placeSheetCloseBtn.innerHTML = _CLOSE_ICON_SVG;
-  placeSheetCloseBtn.classList.remove("place-sheet-close--back");
-}
-
-function _setPlaceSheetCloseAsBack() {
-  placeSheetCloseBtn.setAttribute("aria-label", "Back to places");
+function _setPlaceSheetCloseAsBack(label = "Back") {
+  placeSheetCloseBtn.setAttribute("aria-label", label);
   placeSheetCloseBtn.innerHTML = _BACK_ICON_SVG;
   placeSheetCloseBtn.classList.add("place-sheet-close--back");
 }
 
-placeSheetCloseBtn.addEventListener("click", () => {
-  const scrollTop = _placeSheetFromListScrollTop;
-  closePlaceSheet();
-  if (scrollTop !== null) {
-    openPlacesSheet();
-    requestAnimationFrame(() => {
-      const scrollEl = document.getElementById("places-scroll");
-      if (scrollEl) scrollEl.scrollTop = scrollTop;
-    });
-  }
-});
+placeSheetCloseBtn.addEventListener("click", closePlaceSheet);
 
 // When a tag's name is phrased as an absence ("No Alcohol"), the false-state chip
 // would read "✗ No Alcohol" — a confusing double negative. Map tag IDs to the label
@@ -522,6 +931,7 @@ function getPlaceCity(place) {
 function _matchesTypeScope(place, type) {
   if (type === "all") return true;
   if (type === "saved") return _isSavedDirectoryPlace(place);
+  if (type === "mosque") return _isMosquePlace(place);
   if (type === "service") return SERVICE_TYPES.has(place.type);
   if (type === "space") return SPACE_TYPES.has(place.type);
   return place.type === type;
@@ -537,6 +947,7 @@ function _filterPlacesForCurrentType({ markers = false } = {}) {
   }
   if (activeTypeFilter === "all") return placesData;
   if (activeTypeFilter === "saved") return placesData.filter(markers ? _isSavedDirectoryPlace : (p) => isFavourite(p.id));
+  if (activeTypeFilter === "mosque") return placesData.filter(_isMosquePlace);
   if (activeTypeFilter === "service") return placesData.filter((p) => SERVICE_TYPES.has(p.type));
   if (activeTypeFilter === "space") return placesData.filter((p) => SPACE_TYPES.has(p.type));
   return placesData.filter((p) => p.type === activeTypeFilter);
@@ -856,8 +1267,16 @@ export function exitCloudVisited() {
 const RECENT_KEY = "hf_recent";
 let recentIds = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]");
 function trackRecentlyViewed(id) {
-  recentIds = [id, ...recentIds.filter((x) => x !== id)].slice(0, 5);
+  const nextIds = [id, ...recentIds.filter((x) => x !== id)].slice(0, 5);
+  const changed = nextIds.length !== recentIds.length
+    || nextIds.some((value, index) => value !== recentIds[index]);
+  recentIds = nextIds;
   try { localStorage.setItem(RECENT_KEY, JSON.stringify(recentIds)); } catch (_) {}
+  if (changed) {
+    window.dispatchEvent(new CustomEvent(EVT.RECENTLY_VIEWED_CHANGED, {
+      detail: { kind: "place", id },
+    }));
+  }
 }
 
 // User location for distance badges
@@ -1268,8 +1687,6 @@ function _buildCard(p, i) {
   const ratingChip = _buildRatingChip(p.id);
   const tagBadge = `<span class="pl-tags-summary" style="--type-c:${cssColor}" data-type="${esc(specificTypeLabel)}" data-tags='${JSON.stringify(tagNames).replace(/'/g, "&#39;")}'>${tagSummary}</span>`;
   const desktopMetaHTML = `${openBadge}${ratingChip}${tagBadge}${distBadge}${sponsorBadge}`;
-  const compactNameHTML = `${tagBadge}${distBadge}`;
-  const compactAddrHTML = `${openBadge}${ratingChip}`;
   const placeEvents = eventsData.filter((ev) => ev.placeId === p.id);
   const evCount = placeEvents.length;
   const isFeatured = !!activeSponsor(p);
@@ -1296,8 +1713,8 @@ function _buildCard(p, i) {
 
   return `<li class="pl-card${isFeatured ? ' pl-card--featured' : ''}${p.boycott ? ' pl-card--boycott' : ''}${evCount ? ' pl-card--has-events' : ''}" data-idx="${i}" data-place-id="${p.id}" style="--place-c:${cssColor};--i:${i}">
     <span class="pl-dot"${dotAttrs} style="background:${cssColor}"><svg viewBox="0 0 24 24" fill="#fff">${_placeVisualIconHTML(visual)}</svg></span>
-    <span class="pl-name"><span class="pl-title">${_highlightMatch(esc(p.name), placeSearchQuery.trim())}</span><span class="pl-name-chips">${compactNameHTML}</span></span>
-    <span class="pl-addr"><span class="pl-addr-text">${_highlightMatch(esc(p.address), placeSearchQuery.trim())}</span><span class="pl-addr-chips">${compactAddrHTML}</span></span>
+    <span class="pl-name"><span class="pl-title">${_highlightMatch(esc(p.name), placeSearchQuery.trim())}</span></span>
+    <span class="pl-addr"><span class="pl-addr-text">${_highlightMatch(esc(p.address), placeSearchQuery.trim())}</span></span>
     <div class="pl-meta">
       ${desktopMetaHTML}
     </div>
@@ -1305,9 +1722,11 @@ function _buildCard(p, i) {
       <button class="pl-dir-btn" data-lat="${p.lat}" data-lng="${p.lng}" data-name="${escA(p.name)}" aria-label="Directions to ${escA(p.name)}" title="Directions">
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4l6 6-6 6"/><path d="M4 20v-6a4 4 0 0 1 4-4h12"/></svg>
       </button>
+      <span class="pl-card-status">${openBadge}</span>
       <button class="pl-fav-btn${faved ? " active" : ""}" data-fav-id="${p.id}" aria-label="${faved ? "Remove from saved" : "Save place"}">
         <svg width="14" height="14" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="${faved ? "currentColor" : "none"}">${_starPath}</svg>
       </button>
+      <span class="pl-open-arrow" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6" /></svg></span>
     </div>
     ${evDrawerBody}
   </li>`;
@@ -1334,6 +1753,7 @@ function _buildPinCardHTML(pin, i) {
         <button class="pl-fav-btn active pl-unsave-pin-btn" data-pin-id="${escA(pin.id)}" aria-label="Remove from saved">
           <svg width="14" height="14" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="currentColor">${_starPath}</svg>
         </button>
+        <span class="pl-open-arrow" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6" /></svg></span>
       </div>
     </div>
   </li>`;
@@ -1422,6 +1842,7 @@ export async function loadPlacesData() {
     const cached = _cachedStartupData;
     if (cached) {
       placesData = stripSponsorFields(normalizePlacesData(cached.places));
+      eventsData = _eventsForEnvironment(cached.events);
       tagsData = cached.tags || {};
       _normalizePlaceCategoryTags();
       sortSubtags();
@@ -1431,9 +1852,9 @@ export async function loadPlacesData() {
       renderPlacesList();
       updatePlacesBadge();
       checkShareUrl();
-      if (_pendingNativeDeepLink) { _pendingNativeDeepLink = false; checkShareUrl(); }
       renderEventsPill();
       renderPromosPill();
+      publishPhoneData();
 
       // 2. Background refresh — update only if data changed
       _freshStartupData.then(data => {
@@ -1453,7 +1874,8 @@ export async function loadPlacesData() {
           updatePlacesBadge();
           renderPromosPill();
         }
-        if (data.events) { eventsData = data.events; renderEventsPill(); addEventOnlyMarkers(); }
+        if (Array.isArray(data.events) || _isLocalPreview()) { eventsData = _eventsForEnvironment(data.events); renderEventsPill(); if (_mapEventsFilter) addPlaceMarkers(); else addEventOnlyMarkers(); }
+        publishPhoneData();
         if (data.reviews) hydrateReviews(data.reviews);
         writeCache(normalizePlacesData(data.places), data.tags || {});
       });
@@ -1461,8 +1883,9 @@ export async function loadPlacesData() {
     }
 
     // 3. First visit: use whichever valid prefetched source arrives first.
+    let initial = null;
     try {
-      const initial = await _initialStartupData;
+      initial = await _initialStartupData;
       if (initial) {
         placesData = normalizePlacesData(initial.places);
         if (!initial.live) stripSponsorFields(placesData);
@@ -1472,15 +1895,17 @@ export async function loadPlacesData() {
       }
     } catch { /* static files missing — fall through */ }
 
+    eventsData = _eventsForEnvironment(initial?.events);
+
     placesLoaded = true;
     hideLoadingToast();
     addPlaceMarkers();
     renderPlacesList();
     updatePlacesBadge();
     checkShareUrl();
-    if (_pendingNativeDeepLink) { _pendingNativeDeepLink = false; checkShareUrl(); }
     renderPromosPill();
     renderEventsPill();
+    publishPhoneData();
 
 
     // 4. Background refresh from API — update cache + UI if data changed
@@ -1501,13 +1926,18 @@ export async function loadPlacesData() {
         updatePlacesBadge();
         renderPromosPill();
       }
-      if (data.events) { eventsData = data.events; renderEventsPill(); addEventOnlyMarkers(); }
+      if (Array.isArray(data.events) || _isLocalPreview()) { eventsData = _eventsForEnvironment(data.events); renderEventsPill(); if (_mapEventsFilter) addPlaceMarkers(); else addEventOnlyMarkers(); }
+      publishPhoneData();
       if (data.reviews) hydrateReviews(data.reviews);
       writeCache(normalizePlacesData(data.places), data.tags || {});
     });
   } catch (err) {
     console.warn("[Places] Failed to load:", err.message);
     placesLoaded = true;
+    eventsData = _eventsForEnvironment([]);
+    renderEventsPill();
+    addEventOnlyMarkers();
+    publishPhoneData("error");
     hideLoadingToast();
   }
 
@@ -1530,7 +1960,6 @@ const CLUSTER_ZOOM = 10;
 // already at or past this zoom, clicking just pans/recenters, it never
 // zooms in further.
 const PLACE_CLICK_ZOOM = 14;
-const PLACE_SHEET_MAX_HEIGHT_RATIO = 0.9;
 let _clusterLayersReady = false;
 
 function _buildPlacesGeoJSON(places) {
@@ -1550,17 +1979,26 @@ const HEATMAP_PIN_ZOOM = 14.5;
 
 export function updateMarkerVisibility() {
   const isHeatmap = isHeatmapActive;
+  const isRoutePreview = document.body.classList.contains("route-preview-active");
   const zoom = map.getZoom();
-  const shouldHide = isHeatmap ? zoom < HEATMAP_PIN_ZOOM : zoom < CLUSTER_ZOOM;
+  const shouldHide = isRoutePreview || (isHeatmap ? zoom < HEATMAP_PIN_ZOOM : zoom < CLUSTER_ZOOM);
   placeMarkers.forEach((marker) => {
     const el = marker.getElement();
     if (el) el.classList.toggle("mk-hidden", shouldHide);
   });
-  const clusterVis = (isHeatmap && zoom < HEATMAP_PIN_ZOOM) ? "none" : "visible";
+  const clusterVis = isHeatmap && zoom < HEATMAP_PIN_ZOOM ? "none" : "visible";
   CLUSTER_LAYER_IDS.forEach((id) => {
-    if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", clusterVis);
+    if (!map.getLayer(id)) return;
+    const isCount = id === "places-cluster-count";
+    const opacityProp = isCount ? "text-opacity" : "circle-opacity";
+    const normalOpacity = id === "places-cluster-circle" ? 0.18 : id === "places-cluster-inner" ? 0.92 : 1;
+    map.setPaintProperty(id, `${opacityProp}-transition`, { duration: 220 });
+    map.setPaintProperty(id, opacityProp, isRoutePreview ? 0 : normalOpacity);
+    map.setLayoutProperty(id, "visibility", clusterVis);
   });
 }
+
+window.addEventListener("hf:route-preview-changed", updateMarkerVisibility);
 
 function _setupClusterLayers(geojson) {
   map.addSource("places-cluster", {
@@ -1653,6 +2091,16 @@ function _setupClusterLayers(geojson) {
   map.on("click", "places-cluster-inner", _clusterClickHandler);
 
   // Unclustered dot click → open place popup (or close if already open)
+  map.on("click", (event) => {
+    const marker = event.originalEvent?.target?.closest?.(".place-mk-wrap, .event-mk-wrap, .maplibregl-marker");
+    if (marker) return;
+    _mapFocusPlaceId = null;
+    _mapFocusEventId = null;
+    if (!_activePlaceSheetId && !_activeEventDetailId) {
+      _setActiveMarker(null);
+      _setActiveEventMarker(null);
+    }
+  });
   map.on("click", "places-unclustered", (e) => {
     const feature = e.features?.[0];
     if (!feature) return;
@@ -1675,21 +2123,51 @@ function _setupClusterLayers(geojson) {
 }
 
 export function addPlaceMarkers() {
+  const nearbyLocation = getCurrentLocationState();
+  if (_mapNearbyFilter && nearbyLocation.active && nearbyLocation.lat !== null && nearbyLocation.lng !== null) {
+    _lastMapNearbyLocation = { lat: nearbyLocation.lat, lng: nearbyLocation.lng };
+  } else if (!_mapNearbyFilter) {
+    _lastMapNearbyLocation = null;
+  }
+
   placeMarkers.forEach((m) => m.remove());
   placeMarkers = [];
   savedPinMarkers.forEach((m) => m.remove());
   savedPinMarkers = [];
 
-  let filtered = _filterPlacesForCurrentType({ markers: true });
+  let filtered = _mapEventsFilter
+    ? placesData.filter(_placeHasUpcomingEvent)
+    : _filterPlacesForCurrentType({ markers: true });
 
-  if (activeTagFilters.size) {
+  if (!_mapEventsFilter && activeTagFilters.size) {
     filtered = filtered.filter((p) =>
       [...activeTagFilters].every((tagId) => p.tags?.[tagId] === true),
     );
   }
 
-  if (_openNowFilter) {
+  if (!_mapEventsFilter && _openNowFilter) {
     filtered = filtered.filter((p) => isPlaceOpenNow(p.hours) === true);
+  }
+
+  if (!_mapEventsFilter && _ratedFilter) {
+    filtered = filtered.filter((p) => getPlaceRating(p.id) !== null);
+  }
+
+  const markerSearch = placeSearchQuery.trim().toLowerCase();
+  if (!_mapEventsFilter && markerSearch) {
+    const termGroups = getExpandedSearchTerms(markerSearch);
+    filtered = filtered.filter((p) =>
+      _matchesSearchText(`${p.name || ""} ${p.address || ""} ${p.type || ""}`, termGroups),
+    );
+  }
+
+  if (!_mapEventsFilter && _mapNearbyFilter) {
+    const location = getCurrentLocationState();
+    if (location.active && location.lat !== null && location.lng !== null) {
+      filtered = filtered.filter((p) =>
+        haversineDistance(location.lat, location.lng, p.lat, p.lng) <= MAP_NEARBY_RADIUS_KM,
+      );
+    }
   }
 
   // Update or create the GeoJSON cluster source
@@ -1728,21 +2206,23 @@ export function addPlaceMarkers() {
     placeMarkers.push(marker);
   });
 
-  // Always show saved custom pins (dropped pins) that don't overlap with a place
-  const placeCoords = new Set(placesData.map(p => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`));
-  getSavedPins().filter(pin => isInsideFinland(pin.lat, pin.lng)).forEach((pin) => {
-    if (placeCoords.has(`${pin.lat.toFixed(5)},${pin.lng.toFixed(5)}`)) return;
-    const el = document.createElement("div");
-    el.className = "place-mk-wrap mk-hidden";
-    el.innerHTML = `<div class="custom-mk"><svg width="14" height="14" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="7" stroke="#fff" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="#fff"/></svg></div>`;
-    el.dataset.pinId = pin.id;
-    const marker = new maplibregl.Marker({ element: el, anchor: "bottom" }).setLngLat([pin.lng, pin.lat]).addTo(map);
-    el.addEventListener("click", (e) => {
-      e.stopPropagation();
-      window.dispatchEvent(new CustomEvent("hf:show-search-marker", { detail: { lng: pin.lng, lat: pin.lat } }));
+  if (!_mapEventsFilter) {
+    // Always show saved custom pins (dropped pins) that don't overlap with a place
+    const placeCoords = new Set(placesData.map(p => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`));
+    getSavedPins().filter(pin => isInsideFinland(pin.lat, pin.lng)).forEach((pin) => {
+      if (placeCoords.has(`${pin.lat.toFixed(5)},${pin.lng.toFixed(5)}`)) return;
+      const el = document.createElement("div");
+      el.className = "place-mk-wrap mk-hidden";
+      el.innerHTML = `<div class="custom-mk"><svg width="14" height="14" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="7" stroke="#fff" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="#fff"/></svg></div>`;
+      el.dataset.pinId = pin.id;
+      const marker = new maplibregl.Marker({ element: el, anchor: "bottom" }).setLngLat([pin.lng, pin.lat]).addTo(map);
+      el.addEventListener("click", (e) => {
+        e.stopPropagation();
+        window.dispatchEvent(new CustomEvent("hf:show-search-marker", { detail: { lng: pin.lng, lat: pin.lat } }));
+      });
+      savedPinMarkers.push(marker);
     });
-    savedPinMarkers.push(marker);
-  });
+  }
 
   // Fade markers in after DOM commits the initial hidden state
   requestAnimationFrame(() => {
@@ -1752,7 +2232,10 @@ export function addPlaceMarkers() {
   syncHomeMarker();
   // Markers were just rebuilt from scratch — re-apply the selected highlight
   // if a place sheet is currently open, since its old marker element is gone.
-  _setActiveMarker(_activePlaceSheetId);
+  _setActiveMarker(_focusedMarkerId());
+  if (_mapFocusEventId) _setActiveEventMarker(_mapFocusEventId);
+  addEventOnlyMarkers();
+  _renderedSavedMarkerStateKey = _savedMarkerStateKey();
 }
 
 /**
@@ -1764,17 +2247,24 @@ export function addPlaceMarkers() {
  * refresh) — no separate live/midnight timer needed.
  * @returns {void}
  */
-function addEventOnlyMarkers() {
+function addEventOnlyMarkers(selectedEventId = _activeEventDetailId) {
   eventOnlyMarkers.forEach((m) => m.remove());
   eventOnlyMarkers = [];
+
+  const placeFilterActive = !_mapEventsFilter && (
+    activeTypeFilter !== "all" || activeTagFilters.size || placeSearchQuery.trim() ||
+    _openNowFilter || _ratedFilter || _mapNearbyFilter
+  );
+  if (selectedEventId == null && placeFilterActive) return;
 
   const directoryIds = new Set(placesData.map((p) => p.id));
   eventsData
     .filter((ev) => (!ev.placeId || !directoryIds.has(ev.placeId)) && ev.lat != null && ev.lng != null)
-    .filter((ev) => _nextEventDate(ev) !== null)
+    .filter((ev) => (selectedEventId != null && String(ev.id) === String(selectedEventId)) || _nextEventDate(ev) !== null)
     .forEach((ev) => {
       const el = document.createElement("div");
       el.className = "event-mk-wrap";
+      el.dataset.eventId = String(ev.id);
       el.innerHTML = `<div class="event-mk"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg><div class="event-mk-tip"></div></div>`;
       const marker = new maplibregl.Marker({ element: el, anchor: "bottom" }).setLngLat([ev.lng, ev.lat]).addTo(map);
       el.addEventListener("click", (e) => {
@@ -1783,6 +2273,7 @@ function addEventOnlyMarkers() {
       });
       eventOnlyMarkers.push(marker);
     });
+  _setActiveEventMarker(selectedEventId);
 }
 
 // Remove a single savedPinMarker from the map when user dismisses the popup
@@ -1856,21 +2347,16 @@ function _buildEventCard(ev) {
 }
 
 /**
- * Render the rating element inside a popup's reviews section.
+ * Render the rating element inside a place sheet's reviews section.
  * @param {HTMLElement} container - the .pp-reviews element
  * @param {string} placeId
  * @param {string} placeName
  * @param {{avg: number, count: number} | null} ratingData
+ * @param {HTMLElement} reviewsTarget
  */
-function _renderPopupRating(container, placeId, placeName, ratingData) {
+function _renderPopupRating(container, placeId, placeName, ratingData, reviewsTarget) {
   const ratingEl = document.createElement("div");
-  // Static right-chevron — same "this row navigates elsewhere on tap"
-  // affordance already used by src/menu.js's "Profile →" row
-  // (.menu-profile-chevron), not the rotate-on-toggle chevron used for
-  // in-place expand/collapse (.pp-hours-expand-btn/.sg-expand-arrow) —
-  // tapping this row opens the separate reviews overlay, it doesn't expand
-  // in place. Added after user feedback that the rating summary read as a
-  // static summary with no indication it was tappable.
+  // The chevron marks this summary as a link to the full reviews below.
   const _chevronSVG = `<svg class="pp-rating-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>`;
   if (ratingData) {
     ratingEl.className = "pp-rating";
@@ -1878,25 +2364,31 @@ function _renderPopupRating(container, placeId, placeName, ratingData) {
     ratingEl.title = "View reviews";
   } else {
     ratingEl.className = "pp-rating pp-rating--empty";
-    ratingEl.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--review)" stroke-width="1.5"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><span class="pp-rating-empty-text">Be the first to review</span>${_chevronSVG}`;
+    ratingEl.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--review)" stroke-width="1.5"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><span class="pp-rating-empty-text">No reviews yet</span>${_chevronSVG}`;
   }
   ratingEl.setAttribute("role", "button");
   ratingEl.setAttribute("tabindex", "0");
-  ratingEl.addEventListener("click", (e) => {
-    e.stopPropagation();
-    openReviewsOverlay(placeId, placeName);
+  const openReviews = () => {
+    if (isPhone()) _scrollPlaceReviewsIntoView(reviewsTarget);
+    else openReviewsOverlay(placeId, placeName);
+  };
+  ratingEl.addEventListener("click", (event) => { event.stopPropagation(); openReviews(); });
+  ratingEl.addEventListener("keydown", (event) => {
+    if (!isPhone()) return;
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    openReviews();
   });
   container.appendChild(ratingEl);
 }
 
 /**
- * Render the compact rating chip into the place sheet's reviews section.
- * Reviews themselves stay behind a tap — opened in the separate `#reviews-overlay` —
- * so long review text never pushes tags/hours/notes out of immediate view.
+ * Render the compact rating chip and keep the full review list at the bottom
+ * of the place sheet so the summary can scroll to it without opening a window.
  */
-function _renderPlaceSheetReviews(reviewsSection, placeId, placeName, ratingData) {
+function _renderPlaceSheetReviews(reviewsSection, reviewsTarget, placeId, placeName, ratingData) {
   reviewsSection.innerHTML = "";
-  _renderPopupRating(reviewsSection, placeId, placeName, ratingData);
+  _renderPopupRating(reviewsSection, placeId, placeName, ratingData, reviewsTarget);
 }
 
 /**
@@ -1907,6 +2399,8 @@ function _renderPlaceSheetReviews(reviewsSection, placeId, placeName, ratingData
  * @returns {void}
  */
 export function openPlaceSheet(place, { fromListScrollTop = null } = {}) {
+  _clearDetailLocationMap("place");
+  if (isPhone() && placeSheetEl.classList.contains("shut")) pushPhoneWindowState("place");
   track("place_opened", { place_id: place.id, place_name: String(place.name || ""), place_lat: Math.round(Number(place.lat) * 100) / 100, place_lng: Math.round(Number(place.lng) * 100) / 100, category: String(place.type || ""), source: "map_marker", mode: "map" });
   if (_activePlaceSheetReviewsListener) {
     window.removeEventListener("hf:reviews-loaded", _activePlaceSheetReviewsListener);
@@ -1928,8 +2422,35 @@ export function openPlaceSheet(place, { fromListScrollTop = null } = {}) {
 
   const inner = document.createElement("div");
   inner.className = "pp-inner";
+  const locationPreview = isPhone()
+    ? _createDetailLocationSection(place.name || "this place", place.lat, place.lng, { placeId: place.id })
+    : null;
 
-  // Header: icon + type badge
+  const banner = document.createElement("button");
+  banner.type = "button";
+  banner.className = "detail-banner detail-banner--loading";
+  banner.disabled = true;
+  banner.setAttribute("aria-busy", "true");
+  banner.setAttribute("aria-label", "Loading place photo");
+  inner.appendChild(banner);
+  _loadDetailBanner(banner, place);
+
+  const titleRow = document.createElement("div");
+  titleRow.className = "pp-title-row";
+  const titleActions = document.createElement("div");
+  titleActions.className = "pp-title-actions";
+  titleRow.append(placeSheetTitle, titleActions);
+  inner.appendChild(titleRow);
+  const syncTitleActionAlignment = () => {
+    const lineHeight = parseFloat(getComputedStyle(placeSheetTitle).lineHeight) || 0;
+    titleRow.classList.toggle(
+      "pp-title-row--wrapped",
+      placeSheetTitle.getBoundingClientRect().height > lineHeight + 1,
+    );
+  };
+
+  // Header: icon + type badge. The toolbar receives this after its action row
+  // is built so the sheet header reads type → visited → saved.
   const popupSponsor = activeSponsor(place);
   const hdr = document.createElement("div");
   hdr.className = "pp-hdr";
@@ -1937,8 +2458,6 @@ export function openPlaceSheet(place, { fromListScrollTop = null } = {}) {
     `<span class="pp-icon" style="color:${cssColor}"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">${_placeVisualIconHTML(visual)}</svg></span>` +
     `<span class="pp-badge" style="background:color-mix(in srgb, ${cssColor} 12%, transparent);color:${cssColor}">${esc(specificTypeLabel)}</span>` +
     (popupSponsor ? `<span class="pp-sponsor-badge" title="This place is featured by us. All listings are community-sourced — being featured does not affect halal verification.">Featured</span>` : ``);
-  inner.appendChild(hdr);
-
   // Tap-to-show tooltip on mobile for the Featured badge
   const featBadge = hdr.querySelector(".pp-sponsor-badge");
   if (featBadge) {
@@ -1965,24 +2484,15 @@ export function openPlaceSheet(place, { fromListScrollTop = null } = {}) {
   addr.textContent = place.address;
   inner.appendChild(addr);
 
+  const metaRow = document.createElement("div");
+  metaRow.className = "pp-meta-row";
+
   // Contact row — phone / website / Google Maps link (Google-enriched or user-submitted)
-  if (place.phone || place.website || place.mapsUrl) {
-    const contact = document.createElement("div");
-    contact.className = "pp-contact";
-    const links = [];
-    if (place.phone) {
-      links.push(`<a class="pp-contact-link" href="tel:${escA(place.phone)}"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg><span>${esc(place.phone)}</span></a>`);
-    }
-    if (place.website) {
-      links.push(`<a class="pp-contact-link" href="${escA(place.website)}" target="_blank" rel="noopener noreferrer"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg><span>Website</span></a>`);
-    }
-    if (place.mapsUrl) {
-      links.push(`<a class="pp-contact-link" href="${escA(place.mapsUrl)}" target="_blank" rel="noopener noreferrer"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg><span>Google Maps</span></a>`);
-    }
-    contact.innerHTML = links.join("");
+  const contact = _buildDetailContactPills(place);
+  if (contact) {
     contact.querySelectorAll('a[href^="tel:"]').forEach((link) => link.addEventListener("click", () => track("phone_clicked", { place_id: place.id, category: String(place.type || "") })));
     contact.querySelectorAll('a[target="_blank"]').forEach((link) => link.addEventListener("click", () => track("website_clicked", { place_id: place.id, category: String(place.type || "") })));
-    inner.appendChild(contact);
+    metaRow.appendChild(contact);
   }
 
   // Keep this row out of the initial DOM. A granted permission can still need
@@ -1998,7 +2508,7 @@ export function openPlaceSheet(place, { fromListScrollTop = null } = {}) {
     timelineBtn.className = "pp-timeline-btn pp-timeline-pill";
     timelineBtn.setAttribute("aria-label", "Add to timeline");
     timelineBtn.title = "Add to timeline";
-    iconRow.prepend(timelineBtn);
+    titleActions.prepend(timelineBtn);
 
     const renderTimelineState = (state) => {
       const labels = {
@@ -2103,17 +2613,26 @@ export function openPlaceSheet(place, { fromListScrollTop = null } = {}) {
   const reviewsSection = document.createElement("div");
   reviewsSection.className = "pp-reviews";
   reviewsSection.dataset.placeId = place.id;
+  const reviewsDetailSection = isPhone() ? document.createElement("section") : null;
+  if (reviewsDetailSection) {
+    reviewsDetailSection.className = "pp-reviews-detail";
+    reviewsDetailSection.dataset.placeId = place.id;
+  }
 
-  _renderPlaceSheetReviews(reviewsSection, place.id, place.name, ratingData);
+  _renderPlaceSheetReviews(reviewsSection, reviewsDetailSection, place.id, place.name, ratingData);
 
   // Re-render reviews section when data arrives after the sheet is already open
   const _onReviewsLoaded = () => {
-    _renderPlaceSheetReviews(reviewsSection, place.id, place.name, getPlaceRating(place.id));
+    _renderPlaceSheetReviews(reviewsSection, reviewsDetailSection, place.id, place.name, getPlaceRating(place.id));
+    if (reviewsDetailSection && !reviewsDetailSection.querySelector(".rv-form, .rv-verify-form")) {
+      renderPlaceReviews(reviewsDetailSection, place.id, place.name);
+    }
   };
   window.addEventListener("hf:reviews-loaded", _onReviewsLoaded);
   _activePlaceSheetReviewsListener = _onReviewsLoaded;
 
-  inner.appendChild(reviewsSection);
+  metaRow.appendChild(reviewsSection);
+  inner.appendChild(metaRow);
 
   // Tags (plain text labels, no icons) + Google-sourced info chips (price, accessibility, service options)
   const tagChips = typeTags
@@ -2146,7 +2665,10 @@ export function openPlaceSheet(place, { fromListScrollTop = null } = {}) {
   import("./place-media.js").then(({ mountPlaceMedia }) => {
     if (!mediaHost.isConnected) return;
     mediaController = mountPlaceMedia(mediaHost, place, {
-      onLayoutChange: () => placeSheetSnap.remeasure({ preserveExpansion: true }),
+      onLayoutChange: () => {
+        placeSheetSnap.remeasure({ preserveExpansion: true });
+      },
+      onAddPhotos: (target, onClose, onOpen) => openPlacePhotoUpload(place.id, place.name, target, onClose, onOpen),
     });
   }).catch(() => { /* Photos are optional; place details remain complete. */ });
   const _onPlaceMediaChanged = (event) => {
@@ -2218,13 +2740,15 @@ export function openPlaceSheet(place, { fromListScrollTop = null } = {}) {
   {
     const eventsSection = document.createElement("div");
     eventsSection.className = "pp-events";
-    const hdrHTML = `<div class="pp-events-hdr"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg><span>Events</span><button class="pp-ev-add-btn" type="button" title="Add an event" aria-label="Add event"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button></div>`;
+    const hdrHTML = isPhone()
+      ? `<div class="pp-section-hdr"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg><span>Events</span><button class="pp-timeline-btn pp-timeline-pill pp-section-action" type="button" aria-label="Add event">Add event</button></div>`
+      : `<div class="pp-events-hdr"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg><span>Events</span><button class="pp-ev-add-btn" type="button" title="Add an event" aria-label="Add event"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button></div>`;
     const listHTML = placeEvents.length
       ? `<div class="pp-events-list">${placeEvents.map((ev) => _buildEventCard(ev)).join("")}</div>`
       : `<p class="pp-ev-empty">No events yet</p>`;
     eventsSection.innerHTML = hdrHTML + listHTML;
     // Attach add-event handler
-    eventsSection.querySelector(".pp-ev-add-btn").addEventListener("click", (e) => {
+    eventsSection.querySelector(isPhone() ? ".pp-section-action" : ".pp-ev-add-btn").addEventListener("click", (e) => {
       e.stopPropagation();
       openEventOverlay(place.id);
     });
@@ -2233,15 +2757,15 @@ export function openPlaceSheet(place, { fromListScrollTop = null } = {}) {
       card.addEventListener("click", (e) => {
         if (e.target.closest("a")) return; // let link clicks through
         e.stopPropagation();
-        const url = card.dataset.evUrl;
-        if (url) {
-          window.open(url, "_blank", "noopener,noreferrer");
-        } else {
-          _openEventsOverlayToEvent(card.dataset.evId);
-        }
+        _openEventsOverlayToEvent(card.dataset.evId);
       });
     });
     inner.appendChild(eventsSection);
+  }
+  if (locationPreview) inner.appendChild(locationPreview.section);
+  if (reviewsDetailSection) {
+    inner.appendChild(reviewsDetailSection);
+    renderPlaceReviews(reviewsDetailSection, place.id, place.name);
   }
 
   // Pinned action row lives outside the scrollable body (see placeSheetActionsEl
@@ -2258,12 +2782,16 @@ export function openPlaceSheet(place, { fromListScrollTop = null } = {}) {
   dirBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     track("directions_clicked", { place_id: place.id, category: String(place.type || ""), source: "map_marker" });
+    resetDirectionsForNewRequest();
     dir.dest = { lat: place.lat, lng: place.lng, name: place.name };
     document.getElementById("dir-to").value = place.name;
     placeDestMarker(place.lng, place.lat);
     updateGoButton();
+    // Directions replaces the place, including one opened from the Places page.
+    // Clearing the list return keeps closePlaceSheet from reopening that page.
+    _placeSheetFromListScrollTop = null;
     closePlaceSheet();
-    closePlacesSheet();
+    closePlacesSheet({ keepPage: true });
     openDirPanel();
   });
 
@@ -2316,13 +2844,16 @@ export function openPlaceSheet(place, { fromListScrollTop = null } = {}) {
   if (contactBtn) actions.appendChild(contactBtn);
   actions.appendChild(shareBtn);
   actions.appendChild(editBtn);
+  const content = document.createElement("div");
+  content.className = "detail-content";
+  for (const child of [...inner.children]) {
+    if (child !== banner) content.appendChild(child);
+  }
+  inner.appendChild(content);
   root.appendChild(inner);
 
-  // Top-right icon/chip row: "Mark as visited" chip, fav star (to its
-  // right), and (for sponsors with a CTA) the promo-copy button — one flex
-  // row, positioned as a group (see .pp-icon-row in styles.css), so a
-  // wider chip can sit beside the fav star without needing per-button
-  // pixel math.
+  // Topbar icon/chip row: "Mark as visited" chip, fav star (to its right),
+  // and the optional promo-copy button.
   const iconRow = document.createElement("div");
   iconRow.className = "pp-icon-row";
 
@@ -2393,30 +2924,37 @@ export function openPlaceSheet(place, { fromListScrollTop = null } = {}) {
     iconRow.appendChild(promoBtn);
   }
 
-  root.appendChild(iconRow);
+  placeSheetToolbarEl.replaceChildren(hdr, iconRow);
+  placeSheetTitle.textContent = place.name;
+  const staggerContainers = [placeSheetEl.querySelector(".sheet-head"), inner, iconRow, actions].filter(Boolean);
+  staggerContainers.forEach((container) => {
+    container.classList.remove("stagger-in");
+    Array.from(container.children).forEach((child, index) => {
+      child.style.setProperty("--i", String(index));
+    });
+  });
 
   // Track the open sheet's place id for toggle-close, and the back-vs-close context
   _activePlaceSheetId = place.id;
   _setActiveMarker(place.id);
   _placeSheetFromListScrollTop = fromListScrollTop;
-  if (fromListScrollTop !== null) _setPlaceSheetCloseAsBack();
-  else _resetPlaceSheetCloseButton();
+  const placeBackLabel = fromListScrollTop !== null || (isPhone() && getPhonePage() === "places")
+    ? "Back to places"
+    : "Back to map";
+  _setPlaceSheetCloseAsBack(placeBackLabel);
 
-  placeSheetTitle.textContent = place.name;
   placeSheetBody.innerHTML = "";
+  if (isPhone()) placeSheetBody.scrollTop = 0;
   placeSheetBody.appendChild(root);
 
   placeSheetEl.hidden = false;
   placeSheetScrim.classList.remove("hide");
   placeSheetSnap.open();
+  _mountDetailLocationMap("place", locationPreview);
 
-  // Center the pin inside the map area left after the currently open sheet.
-  // The helper also clears stale MapLibre padding when no sheet is open.
   requestAnimationFrame(() => {
-    focusMapPoint([place.lng, place.lat], {
-      zoom: Math.max(map.getZoom(), PLACE_CLICK_ZOOM),
-      duration: 500,
-    });
+    syncTitleActionAlignment();
+    staggerContainers.forEach((container) => container.classList.add("stagger-in"));
   });
 }
 
@@ -2447,7 +2985,7 @@ export function checkShareUrl() {
     // Try compact binary first (byte 0 != '{'), then legacy JSON
     const cr = decodeCompactRoute(routeToken);
     if (cr) {
-      history.replaceState(null, "", location.pathname);
+      history.replaceState(history.state, "", location.pathname);
       loadSharedRoute({
         olat: cr.olat, olng: cr.olng, oname: cr.oname || null,
         dlat: cr.dlat, dlng: cr.dlng, dname: cr.dname || null,
@@ -2465,7 +3003,7 @@ export function checkShareUrl() {
       const [olat, olng] = (payload.o || []).map(parseFloat);
       const [dlat, dlng] = (payload.d || []).map(parseFloat);
       if (!isNaN(olat) && !isNaN(olng) && !isNaN(dlat) && !isNaN(dlng)) {
-        history.replaceState(null, "", location.pathname);
+        history.replaceState(history.state, "", location.pathname);
         loadSharedRoute({
           olat, olng, oname: payload.on || null,
           dlat, dlng, dname: payload.dn || null,
@@ -2486,7 +3024,7 @@ export function checkShareUrl() {
     const dlat = parseFloat(params.get("dlat"));
     const dlng = parseFloat(params.get("dlng"));
     if (!isNaN(olat) && !isNaN(olng) && !isNaN(dlat) && !isNaN(dlng)) {
-      history.replaceState(null, "", location.pathname);
+      history.replaceState(history.state, "", location.pathname);
       loadSharedRoute({
         olat, olng, oname: params.get("on") || null,
         dlat, dlng, dname: params.get("dn") || null,
@@ -2509,12 +3047,28 @@ export function checkShareUrl() {
         const eventName = cp.isStop ? "hf:open-stop" : "hf:show-search-marker";
         window.dispatchEvent(new CustomEvent(eventName, { detail: { lng: cp.lng, lat: cp.lat, openPopup: true } }));
       });
-      history.replaceState(null, "", location.pathname);
+      history.replaceState(history.state, "", location.pathname);
       return;
     }
   }
 
   // ?place=<id> — shared place link (new format)
+  const qEventId = params.get("event");
+  if (qEventId) {
+    const event = eventsData.find((item) => String(item.id) === qEventId);
+    if (event) {
+      const { lat, lng } = _eventPlaceAndCoords(event);
+      if (lat !== null && lng !== null) {
+        focusMapPoint([lng, lat], { method: "flyTo", zoom: Math.max(map.getZoom(), PLACE_CLICK_ZOOM), speed: 1.4 });
+        map.once("moveend", () => openEventDetail(event));
+      } else {
+        openEventDetail(event);
+      }
+    }
+    history.replaceState(history.state, "", location.pathname);
+    return;
+  }
+
   const qPlaceId = params.get("place");
   if (qPlaceId) {
     const place = placesData.find((p) => String(p.id) === qPlaceId);
@@ -2522,7 +3076,7 @@ export function checkShareUrl() {
       if (mapView) { map.jumpTo({ center: [mapView.lng, mapView.lat], zoom: mapView.zoom }); openPlaceSheet(place); }
       else { focusMapPoint([place.lng, place.lat], { method: "flyTo", zoom: 16, speed: 1.4 }); map.once("moveend", () => openPlaceSheet(place)); }
     }
-    history.replaceState(null, "", location.pathname);
+    history.replaceState(history.state, "", location.pathname);
     return;
   }
 
@@ -2540,7 +3094,7 @@ export function checkShareUrl() {
         window.dispatchEvent(new CustomEvent(eventName, { detail: { lng: lo, lat: la, openPopup: true } }));
       });
     }
-    history.replaceState(null, "", location.pathname);
+    history.replaceState(history.state, "", location.pathname);
     return;
   }
 
@@ -2566,41 +3120,8 @@ export function checkShareUrl() {
     if (mapView) { map.jumpTo({ center: [mapView.lng, mapView.lat], zoom: mapView.zoom }); openPlaceSheet(place); }
     else { focusMapPoint([place.lng, place.lat], { method: "flyTo", zoom: 16, speed: 1.4 }); map.once("moveend", () => openPlaceSheet(place)); }
     // Clear hash so the popup isn't re-opened on refresh
-    history.replaceState(null, "", location.pathname + location.search);
+    history.replaceState(history.state, "", location.pathname + location.search);
   }
-}
-
-// ─── Native deep-link handling (Capacitor) ─────────────────────────────────
-// When the shell opens the app via a custom URL scheme (manarah://…) or a
-// universal link, feed the URL's query through the SAME parser as a cold start
-// (?r=/?p=/?place=…). history.replaceState swaps location.search without any
-// navigation, so checkShareUrl() below reads the deep-link params exactly as it
-// would on the web. Inert in the browser (isNative() false → no listener).
-let _pendingNativeDeepLink = false;
-function _routeNativeDeepLink(url) {
-  if (!url || typeof url !== "string") return;
-  const qIdx = url.indexOf("?");
-  if (qIdx < 0) return; // nothing to route
-  const query = url.slice(qIdx); // e.g. "?r=<token>"
-  // Only touch history when there are params the web app already understands.
-  if (!/[?&](r|p|place|route|lat|lng|eid)=/.test(query)) return;
-  history.replaceState(null, "", location.pathname + query);
-  // Cold start: the URL may arrive before places data is ready. The web calls
-  // checkShareUrl() after loadPlacesData() resolves, so defer to that same
-  // point instead of running the parser against an empty dataset.
-  if (placesLoaded) checkShareUrl();
-  else _pendingNativeDeepLink = true;
-}
-if (isNative() && window.Capacitor?.Plugins?.App?.addListener) {
-  // App opened/resumed while running.
-  window.Capacitor.Plugins.App.addListener("appUrlOpen", (data) => {
-    _routeNativeDeepLink(data?.url);
-  });
-  // Cold launch with a custom scheme / universal link — the listener above
-  // does not fire for the URL that started the process, so read it explicitly.
-  window.Capacitor.Plugins.App.getLaunchUrl?.().then((launch) => {
-    if (launch?.url) _routeNativeDeepLink(launch.url);
-  }).catch(() => {});
 }
 
 export function updatePlacesBadge() {
@@ -2611,21 +3132,231 @@ export function updatePlacesBadge() {
 
 const placesSheet = document.getElementById("places-sheet");
 const scrim = document.getElementById("scrim");
+const mapFilterCarousel = document.getElementById("map-filter-carousel");
+const mapFilterChips = document.getElementById("map-filter-chips");
+// shortcut: Nearby uses a fixed 10 km radius, add a user-facing radius control if product needs one.
+const MAP_NEARBY_RADIUS_KM = 10;
+// shortcut: nearby results refresh after 1 km of movement; lower this if boundary precision matters.
+const MAP_NEARBY_REFRESH_DISTANCE_KM = 1;
+let _mapNearbyFilter = false;
+let _lastMapNearbyLocation = null;
+let _mapNearbyPill = null;
+let _mapEventsFilter = false;
+let _mapEventsPill = null;
+let _temporaryMapFilterType = null;
+const TEMPORARY_MAP_FILTER_TYPES = new Set(["mosque"]);
+
+function _savedMarkerStateKey() {
+  const pins = getSavedPins()
+    .map((pin) => `${pin.id}:${pin.lat}:${pin.lng}:${pin.name || ""}`)
+    .sort()
+    .join("|");
+  const savedPlaces = activeTypeFilter === "saved"
+    ? `${[...favourites].sort().join(",")}/${[...visitedPlaces].sort().join(",")}`
+    : "";
+  return `${pins}::${savedPlaces}`;
+}
+
+function _placeHasUpcomingEvent(place) {
+  const placeLat = Number(place.lat);
+  const placeLng = Number(place.lng);
+  return eventsData.some((event) => {
+    const sameId = event.placeId != null && String(event.placeId) === String(place.id);
+    const eventLat = Number(event.lat);
+    const eventLng = Number(event.lng);
+    const sameCoords = Number.isFinite(placeLat) && Number.isFinite(placeLng)
+      && Number.isFinite(eventLat) && Number.isFinite(eventLng)
+      && Math.abs(eventLat - placeLat) < 0.0003
+      && Math.abs(eventLng - placeLng) < 0.0003;
+    return (sameId || sameCoords) && _nextEventDate(event) !== null;
+  });
+}
+
+function _syncMapFilterChips() {
+  if (!mapFilterChips) return;
+  const source = document.getElementById("places-type-chips");
+  if (!source) return;
+
+  if (!_mapNearbyPill) {
+    _mapNearbyPill = document.createElement("button");
+    _mapNearbyPill.type = "button";
+    _mapNearbyPill.className = "map-filter-pill map-filter-pill--nearby";
+    _mapNearbyPill.dataset.mapNearby = "true";
+    _mapNearbyPill.setAttribute("aria-label", "Show places near me");
+    _mapNearbyPill.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 4 16 8-16 8 4-8-4-8Z"/><path d="M8 12h4"/></svg><span>Nearby</span>`;
+    mapFilterChips.appendChild(_mapNearbyPill);
+  }
+
+  const location = getCurrentLocationState();
+  const hasLocation = location.active && location.lat !== null && location.lng !== null;
+  _mapNearbyPill.classList.toggle("is-hidden", !hasLocation);
+  _mapNearbyPill.classList.toggle("active", _mapNearbyFilter && hasLocation);
+  _mapNearbyPill.setAttribute("aria-hidden", hasLocation ? "false" : "true");
+  _mapNearbyPill.setAttribute("aria-pressed", _mapNearbyFilter && hasLocation ? "true" : "false");
+
+  const typeButtons = [...source.children];
+  if (!_temporaryMapFilterType) {
+    mapFilterChips.querySelectorAll("[data-map-temporary]").forEach((button) => button.remove());
+  }
+  const currentTypes = [...mapFilterChips.querySelectorAll("[data-map-type]:not([data-map-temporary])")];
+  if (currentTypes.length !== typeButtons.length) {
+    currentTypes.forEach((button) => button.remove());
+    typeButtons.forEach((chip) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "map-filter-pill";
+      button.dataset.mapType = chip.dataset.type || "all";
+      const icon = chip.querySelector(".pf-icon svg")?.cloneNode(true);
+      if (icon) {
+        icon.setAttribute("aria-hidden", "true");
+        button.appendChild(icon);
+      }
+      const label = document.createElement("span");
+      label.textContent = chip.querySelector(".pf-label")?.textContent?.trim() || chip.textContent.trim();
+      button.appendChild(label);
+      mapFilterChips.appendChild(button);
+    });
+  }
+  if (_temporaryMapFilterType === "mosque" && !mapFilterChips.querySelector('[data-map-type="mosque"][data-map-temporary]')) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "map-filter-pill";
+    button.dataset.mapType = "mosque";
+    button.dataset.mapTemporary = "true";
+    button.setAttribute("aria-label", "Show mosques");
+    button.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 19h18M5 17v-5l7-5 7 5v5M8 17v-4h8v4M12 7V4m-2 2 2-2 2 2" /></svg><span>Mosques</span>';
+    const savedPill = mapFilterChips.querySelector('[data-map-type="saved"]');
+    mapFilterChips.insertBefore(button, savedPill || null);
+  }
+  if (!_mapEventsPill) {
+    _mapEventsPill = document.createElement("button");
+    _mapEventsPill.type = "button";
+    _mapEventsPill.className = "map-filter-pill map-filter-pill--events";
+    _mapEventsPill.dataset.mapEvents = "true";
+    _mapEventsPill.setAttribute("aria-label", "Show event locations");
+    _mapEventsPill.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg><span>Events</span>`;
+  }
+  const savedPill = mapFilterChips.querySelector('[data-map-type="saved"]');
+  mapFilterChips.insertBefore(_mapEventsPill, savedPill || null);
+  _mapEventsPill.classList.toggle("active", _mapEventsFilter);
+  _mapEventsPill.setAttribute("aria-pressed", String(_mapEventsFilter));
+
+  [...mapFilterChips.querySelectorAll("[data-map-type]")].forEach((button) => {
+    button.classList.toggle("active", !_mapNearbyFilter && !_mapEventsFilter && button.dataset.mapType === activeTypeFilter);
+  });
+}
+
+function _scrollActiveMapFilterIntoView() {
+  if (!mapFilterChips || getPhonePage() !== "map") return;
+  const active = mapFilterChips.querySelector(".map-filter-pill.active:not(.is-hidden)");
+  if (!active) return;
+  requestAnimationFrame(() => {
+    const current = mapFilterChips.querySelector(".map-filter-pill.active:not(.is-hidden)");
+    if (!current) return;
+    const target = current.offsetLeft - (mapFilterChips.clientWidth - current.offsetWidth) / 2;
+    const maxScroll = Math.max(0, mapFilterChips.scrollWidth - mapFilterChips.clientWidth);
+    mapFilterChips.scrollTo({
+      left: Math.min(maxScroll, Math.max(0, target)),
+      behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    });
+  });
+}
+
+window.addEventListener(EVT.PHONE_PAGE_CHANGED, (event) => {
+  if (event.detail?.page !== "map" && _temporaryMapFilterType) {
+    const shouldReset = activeTypeFilter === _temporaryMapFilterType;
+    _temporaryMapFilterType = null;
+    if (shouldReset) setActivePlaceTypeFilter("all");
+  }
+  _syncMapFilterChips();
+  mapFilterCarousel?.setAttribute("aria-hidden", event.detail?.page !== "map" ? "true" : "false");
+});
+
+window.addEventListener("hf:phone-map-filter-request", (event) => {
+  const type = event.detail?.type;
+  if (!TEMPORARY_MAP_FILTER_TYPES.has(type)) return;
+  _temporaryMapFilterType = type;
+  _syncMapFilterChips();
+  mapFilterChips.querySelector(`[data-map-type="${type}"][data-map-temporary]`)?.click();
+});
+
+window.addEventListener("hf:phone-map-filter-focus", _scrollActiveMapFilterIntoView);
+
+mapFilterChips?.addEventListener("click", (event) => {
+  const nearby = event.target.closest("[data-map-nearby]");
+  if (nearby) {
+    const location = getCurrentLocationState();
+    if (!location.active || location.lat === null || location.lng === null) return;
+    _mapNearbyFilter = !_mapNearbyFilter;
+    if (!_mapNearbyFilter) _lastMapNearbyLocation = null;
+    _syncMapFilterChips();
+    _scrollActiveMapFilterIntoView();
+    addPlaceMarkers();
+    return;
+  }
+  const events = event.target.closest("[data-map-events]");
+  if (events) {
+    _mapNearbyFilter = false;
+    _mapEventsFilter = !_mapEventsFilter;
+    _syncMapFilterChips();
+    _scrollActiveMapFilterIntoView();
+    addPlaceMarkers();
+    return;
+  }
+  const chip = event.target.closest(".map-filter-pill[data-map-type]");
+  if (!chip) return;
+  _mapNearbyFilter = false;
+  _mapEventsFilter = false;
+  setActivePlaceTypeFilter(chip.dataset.mapType || chip.dataset.type);
+});
+
+_syncMapFilterChips();
+window.addEventListener("hf:current-location-updated", () => {
+  const location = getCurrentLocationState();
+  if (!location.active || location.lat === null || location.lng === null) {
+    _mapNearbyFilter = false;
+    _lastMapNearbyLocation = null;
+  }
+  _syncMapFilterChips();
+  // Regular GPS fixes only move the user marker. Rebuild place markers when
+  // the location-dependent nearby filter is actually active and the user has
+  // moved enough to change the nearby result set materially.
+  if (getPhonePage() === "map" && _mapNearbyFilter && location.active && location.lat !== null && location.lng !== null) {
+    const moved = !_lastMapNearbyLocation
+      || haversineDistance(location.lat, location.lng, _lastMapNearbyLocation.lat, _lastMapNearbyLocation.lng) >= MAP_NEARBY_REFRESH_DISTANCE_KM;
+    if (moved) addPlaceMarkers();
+  }
+});
 
 export function openPlacesSheet() {
+  _syncDesktopPlacesHeaderOffset();
   if (placesSheet._hideTimeout) { clearTimeout(placesSheet._hideTimeout); placesSheet._hideTimeout = null; }
   _setPlacesListFocus(false, { snap: false });
   const dirPanel = document.getElementById("dir-panel");
   if (dirPanel._animCleanup) { clearTimeout(dirPanel._animCleanup); dirPanel._animCleanup = null; }
   dirPanel.classList.add("shut");
   dirPanel.removeAttribute("style");
+  if (isPhone()) {
+    clearPhoneWindowState();
+    navigatePhonePage("places");
+    placesSheet.classList.remove("shut");
+  }
   placesSheet.hidden = false;
   stopPick();
-  scrim.classList.remove("hide");
+  scrim.classList.toggle("hide", isPhone());
   setActiveTab("places-btn");
   tryGetUserLocation();
   renderTagFilterBar();
-  if (_placesDirty) _placesDirty = false;
+  const placesList = document.getElementById("places-list");
+  const shouldRenderPlaces = !isPhone() || _placesDirty || placesList?.dataset.placesRendered !== "true";
+  if (isPhone()) {
+    if (shouldRenderPlaces) {
+      _showPlacesListSkeleton();
+      _schedulePhonePlacesRender();
+    }
+    return;
+  }
+  _placesDirty = false;
   renderPlacesList();
   placesSnap.open();                           // measure content → set initial snap height → reveal
   scheduleMapViewportSync();
@@ -2645,6 +3376,20 @@ function _setPlacesTypeFilter(type) {
   _closePlaceSearch();
   renderTagFilterBar();
   updateClearButton();
+}
+
+export function setActivePlaceTypeFilter(type) {
+  if (!LIST_FOCUS_TYPE_OPTIONS.some((option) => option.id === type) && !TEMPORARY_MAP_FILTER_TYPES.has(type)) return false;
+  _mapEventsFilter = false;
+  _setPlacesTypeFilter(type);
+  if (isPhone() && placesSheet.classList.contains("shut")) _placesDirty = true;
+  renderTagFilterBar();
+  addPlaceMarkers();
+  if (!placesSheet.classList.contains("shut")) renderPlacesList();
+  updateClearButton();
+  _syncMapFilterChips();
+  _scrollActiveMapFilterIntoView();
+  return true;
 }
 
 function _scrollPlacesListToElement(targetEl) {
@@ -2679,7 +3424,17 @@ export function openSavedPlacesAtSection(section) {
   });
 }
 
-export function closePlacesSheet() {
+export function closePlacesSheet({ keepPage = false } = {}) {
+  if (isPhone()) {
+    if (getPhonePage() === "places" && !keepPage) goBackPhonePage();
+    else {
+      placesSheet.classList.add("shut");
+      placesSheet.hidden = true;
+    }
+    scrim.classList.add("hide");
+    if (!keepPage) setActiveTab(null);
+    return;
+  }
   // Cancel any pending animateSheetHeight cleanup that could corrupt a future open
   if (placesSheet._animCleanup) { clearTimeout(placesSheet._animCleanup); placesSheet._animCleanup = null; }
   if (placesSheet._hideTimeout) { clearTimeout(placesSheet._hideTimeout); placesSheet._hideTimeout = null; }
@@ -2690,23 +3445,141 @@ export function closePlacesSheet() {
   placesSheet._hideTimeout = setTimeout(() => { placesSheet.hidden = true; placesSnap.cleanup(); placesSheet._hideTimeout = null; }, 400);
 }
 
-document.getElementById("places-btn").addEventListener("click", () =>
-  placesSheet.classList.contains("shut") ? openPlacesSheet() : closePlacesSheet(),
-);
+document.getElementById("places-btn").addEventListener("click", () => {
+  if (isPhone()) {
+    openPlacesSheet();
+    return;
+  }
+  placesSheet.classList.contains("shut") ? openPlacesSheet() : closePlacesSheet();
+});
 document.getElementById("places-close").addEventListener("click", closePlacesSheet);
 
-const placesSnap = initSheetDrag(placesSheet, closePlacesSheet);
-const placeSheetSnap = initSheetDrag(placeSheetEl, closePlaceSheet, {
-  contentBoundedExpansion: true,
-  maxHeightRatio: PLACE_SHEET_MAX_HEIGHT_RATIO,
+window.addEventListener(EVT.PHONE_PLACE_OPEN, (event) => {
+  const place = placesData.find((item) => String(item.id) === String(event.detail?.id));
+  if (place) openPlaceSheet(place);
 });
 
+window.addEventListener(EVT.PHONE_EVENT_OPEN, (event) => {
+  const item = eventsData.find((entry) => String(entry.id) === String(event.detail?.id));
+  if (item) openEventDetail(item);
+});
+
+const placesSnap = initSheetDrag(placesSheet, closePlacesSheet);
+const placeSheetSnap = initSheetDrag(placeSheetEl, closePlaceSheet, { fixedFullScreen: true });
+
 window.addEventListener(EVT.WINDOW_THREAD_CLOSE, () => {
-  if (!placeSheetEl.classList.contains("shut")) closePlaceSheet();
-  if (!placesSheet.classList.contains("shut")) closePlacesSheet();
+  if (_eventDetailEl && !_eventDetailEl.classList.contains("shut")) closeEventDetail();
+  const placeWasOpen = !placeSheetEl.classList.contains("shut");
+  const placesWasOpen = !placesSheet.classList.contains("shut");
+  if (placeWasOpen) closePlaceSheet();
+  if (placesWasOpen) closePlacesSheet();
 });
 
 let _placesDirty = false;
+let _phonePlacesRenderFrame = 0;
+let _phonePlacesRenderTimer = 0;
+const PHONE_PLACES_RENDER_SETTLE_MS = 460;
+
+function _recentPlacesForRenderedList() {
+  if (!placesLoaded || activeTypeFilter === "saved" || placeSearchQuery.trim()) return [];
+
+  let filtered = _filterPlacesForCurrentType();
+  if (activeTagFilters.size) {
+    filtered = filtered.filter((place) =>
+      [...activeTagFilters].every((tagId) => place.tags?.[tagId] === true),
+    );
+  }
+  if (_openNowFilter) filtered = filtered.filter((place) => isPlaceOpenNow(place.hours) === true);
+  if (_ratedFilter) filtered = filtered.filter((place) => getPlaceRating(place.id) !== null);
+
+  return recentIds
+    .map((id) => filtered.find((place) => place.id === id))
+    .filter(Boolean);
+}
+
+function _buildRecentPlaceNodes(recentPlaces) {
+  const collapsed = collapsedCityGroups.has(RECENT_GROUP);
+  const header = document.createElement("li");
+  header.className = `pl-section-hdr pl-city-hdr${collapsed ? " is-collapsed" : ""}`;
+  header.dataset.cityGroup = RECENT_GROUP;
+  header.innerHTML = `<button class="pl-city-toggle" type="button"><svg class="pl-city-arrow" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg><span class="pl-city-name">Recently viewed</span></button><span class="pl-city-count">${recentPlaces.length}</span>`;
+
+  const body = document.createElement("li");
+  body.className = `pl-city-group-body${collapsed ? " shut" : ""}`;
+  body.dataset.cityGroupBody = RECENT_GROUP;
+  const inner = document.createElement("div");
+  inner.className = "pl-city-group-inner";
+  const list = document.createElement("ul");
+  list.className = "pl-city-group-list";
+  const cards = document.createElement("template");
+  cards.innerHTML = recentPlaces.map((place, index) => _buildCard(place, index)).join("");
+  list.append(...cards.content.children);
+  inner.append(list);
+  body.append(inner);
+  return { header, body };
+}
+
+function _refreshRecentlyViewedPlacesSection() {
+  const list = document.getElementById("places-list");
+  if (!list || list.dataset.placesRendered !== "true" || !placesLoaded) {
+    _placesDirty = true;
+    return;
+  }
+
+  const recentHeader = [...list.children].find((child) => child.dataset.cityGroup === RECENT_GROUP);
+  const recentBody = [...list.children].find((child) => child.dataset.cityGroupBody === RECENT_GROUP);
+  const recentPlaces = _recentPlacesForRenderedList();
+
+  if (!recentPlaces.length) {
+    if (!recentHeader && !recentBody) return;
+    recentHeader?.remove();
+    recentBody?.remove();
+    list.querySelector(":scope > .pl-section-hdr--main")?.remove();
+    placesSnap.softRemeasure();
+    return;
+  }
+
+  if (recentHeader && recentBody) {
+    recentHeader.querySelector(".pl-city-count").textContent = String(recentPlaces.length);
+    const recentList = recentBody.querySelector(":scope > .pl-city-group-inner > .pl-city-group-list");
+    if (recentList) {
+      const cards = document.createElement("template");
+      cards.innerHTML = recentPlaces.map((place, index) => _buildCard(place, index)).join("");
+      recentList.replaceChildren(...cards.content.children);
+    }
+    placesSnap.softRemeasure();
+    return;
+  }
+
+  const { header, body } = _buildRecentPlaceNodes(recentPlaces);
+  const fragment = document.createDocumentFragment();
+  fragment.append(header, body);
+  if (list.children.length) {
+    const divider = document.createElement("li");
+    divider.className = "pl-section-hdr pl-section-hdr--main";
+    divider.textContent = "All places";
+    fragment.append(divider);
+  }
+  list.prepend(fragment);
+  placesSnap.softRemeasure();
+}
+
+function _schedulePhonePlacesRender() {
+  window.cancelAnimationFrame(_phonePlacesRenderFrame);
+  window.clearTimeout(_phonePlacesRenderTimer);
+  _phonePlacesRenderFrame = window.requestAnimationFrame(() => {
+    _phonePlacesRenderFrame = 0;
+    // Let the heavy page handoff settle before rebuilding the list. The
+    // skeleton is already visible, so this keeps the innerHTML/layout work out
+    // of the same frame budget as the full-screen transition.
+    _phonePlacesRenderTimer = window.setTimeout(() => {
+      _phonePlacesRenderTimer = 0;
+      if (getPhonePage() !== "places" || placesSheet.classList.contains("shut")) return;
+      _placesDirty = false;
+      renderPlacesList();
+    }, isReduceMotionActive() ? 0 : PHONE_PLACES_RENDER_SETTLE_MS);
+  });
+}
 
 // Re-sync userSortLat/Lng from the best location source (live > home > null).
 function _resolveSortLocation() {
@@ -2742,7 +3615,7 @@ function refreshPlacesSort() {
     }
     return;
   }
-  _placesDirty = false;
+  _placesDirty = true;
 }
 
 window.addEventListener("hf:home-updated", () => {
@@ -2765,13 +3638,21 @@ window.addEventListener("hf:current-location-updated", () => {
 // cheap, harmless no-visible-change pass for the toggle case; it only
 // actually matters for the wholesale sign-in/out swap.
 window.addEventListener(EVT.SAVED_SYNCED, () => {
-  addPlaceMarkers();
+  if (_renderedSavedMarkerStateKey !== _savedMarkerStateKey()) addPlaceMarkers();
   if (activeTypeFilter === "saved") renderPlacesList();
 });
+
+function _placesTypeMotionDirection(from, to) {
+  const types = [...document.querySelectorAll("#places-type-chips .pf-chip")].map((chip) => chip.dataset.type);
+  const fromIndex = types.indexOf(from);
+  const toIndex = types.indexOf(to);
+  return toIndex >= fromIndex ? "forward" : "back";
+}
 
 document.getElementById("places-type-chips").addEventListener("click", (e) => {
   const chip = e.target.closest(".pf-chip");
   if (!chip) return;
+  const previousType = activeTypeFilter;
   document.querySelectorAll(".pf-chip").forEach((c) => c.classList.remove("active"));
   chip.classList.add("active");
   activeTypeFilter = chip.dataset.type;
@@ -2782,8 +3663,9 @@ document.getElementById("places-type-chips").addEventListener("click", (e) => {
     _plSearchInput.placeholder = _SEARCH_PLACEHOLDERS[activeTypeFilter] || _SEARCH_PLACEHOLDERS.all;
   }
   renderTagFilterBar();
+  _syncMapFilterChips();
   document.getElementById("places-scroll").scrollTop = 0;
-  _crossFadePlacesList();
+  _crossFadePlacesList(_placesTypeMotionDirection(previousType, activeTypeFilter));
   placesSnap.softRemeasure();
   requestAnimationFrame(() => addPlaceMarkers());
 });
@@ -2795,6 +3677,7 @@ const sortToggle = document.getElementById("sort-toggle");
 const sortDropdown = document.getElementById("sort-dropdown");
 const sortLabel = document.getElementById("sort-label");
 const placesClearBtn = document.getElementById("places-clear-filters");
+const placesMapViewBtn = document.getElementById("places-map-view");
 const placesListFocusBtn = document.getElementById("places-list-focus");
 
 // ── Inline places search ─────────────────────────────────────────────────────
@@ -2804,6 +3687,7 @@ const _plSearchInput = document.getElementById("pl-search-input");
 const _plSearchIcnBtn = document.getElementById("pl-search-icn-btn");
 let _plSearchDebounce = 0;
 let _placesRefineLastScrollTop = 0;
+let _placesRefineScrollFrame = 0;
 
 const _SEARCH_PLACEHOLDERS = {
   all: "Search places\u2026",
@@ -2816,6 +3700,13 @@ const _SEARCH_PLACEHOLDERS = {
 
 function _isPhonePlacesViewport() {
   return window.matchMedia?.("(max-width: 768px)")?.matches || window.innerWidth <= 768;
+}
+
+function _syncDesktopPlacesHeaderOffset() {
+  const filters = document.getElementById("places-filters");
+  const scroll = document.getElementById("places-scroll");
+  if (!filters || !scroll || _isPhonePlacesViewport()) return;
+  scroll.style.setProperty("--places-actionbar-height", `${filters.offsetHeight}px`);
 }
 
 function _setPlacesListFocus(active, { snap = true } = {}) {
@@ -2862,7 +3753,7 @@ function _isPlacesRefineInteractionOpen() {
   return _plSearchWrap.classList.contains("open") || !sortDropdown.classList.contains("shut");
 }
 
-function _syncPlacesRefineForScroll() {
+function _syncPlacesRefineForScrollNow() {
   const scrollEl = document.getElementById("places-scroll");
   if (!scrollEl) return;
   hideTagTip();
@@ -2881,6 +3772,18 @@ function _syncPlacesRefineForScroll() {
   _placesRefineLastScrollTop = currentTop;
 }
 
+function _syncPlacesRefineForScroll() {
+  if (!_isPhonePlacesViewport()) {
+    _syncPlacesRefineForScrollNow();
+    return;
+  }
+  if (_placesRefineScrollFrame) return;
+  _placesRefineScrollFrame = requestAnimationFrame(() => {
+    _placesRefineScrollFrame = 0;
+    _syncPlacesRefineForScrollNow();
+  });
+}
+
 function _openPlaceSearch() {
   _setPlacesRefineCollapsed(false);
   _tfRow.classList.add("pl-searching");
@@ -2896,6 +3799,7 @@ function _closePlaceSearch() {
     placeSearchQuery = "";
     _plSearchInput.value = "";
     renderPlacesList();
+    updateClearButton();
   }
   _plSearchInput.value = "";
 }
@@ -2935,6 +3839,7 @@ _plSearchInput.addEventListener("input", () => {
   _plSearchDebounce = setTimeout(() => {
     placeSearchQuery = _plSearchInput.value;
     renderPlacesList();
+    updateClearButton();
   }, 120);
 });
 
@@ -2948,10 +3853,12 @@ _plSearchInput.addEventListener("keydown", (e) => {
 function updateClearButton() {
   const dirty = activeTypeFilter !== "all" || _listFocusTypeFilters.size > 0 || activeTagFilters.size > 0 || activeSortField !== "default" || placeSearchQuery || _openNowFilter || _ratedFilter;
   placesClearBtn.classList.toggle("hide", !dirty);
+  placesMapViewBtn?.classList.toggle("hide", !dirty);
 }
 
 placesClearBtn.addEventListener("click", () => {
   activeTypeFilter = "all";
+  _mapEventsFilter = false;
   _listFocusTypeFilters = new Set();
   document.querySelectorAll(".pf-chip").forEach((c) => c.classList.toggle("active", c.dataset.type === "all"));
   activeTagFilters.clear();
@@ -2964,11 +3871,18 @@ placesClearBtn.addEventListener("click", () => {
   _closePlaceSearch();
   updateSortButton();
   renderTagFilterBar();
+  _syncMapFilterChips();
   addPlaceMarkers();
   document.getElementById("places-scroll").scrollTop = 0;
   _crossFadePlacesList();
   placesSnap.softRemeasure();
   updateClearButton();
+});
+
+placesMapViewBtn?.addEventListener("click", () => {
+  _mapNearbyFilter = false;
+  addPlaceMarkers();
+  if (isPhone()) navigatePhonePage("map");
 });
 
 placesListFocusBtn?.addEventListener("click", (e) => {
@@ -2977,7 +3891,9 @@ placesListFocusBtn?.addEventListener("click", (e) => {
 });
 
 window.addEventListener("resize", () => {
-  if (!_isPhonePlacesViewport() && placesSheet.classList.contains("places-list-focus")) {
+  if (_isPhonePlacesViewport()) return;
+  _syncDesktopPlacesHeaderOffset();
+  if (placesSheet.classList.contains("places-list-focus")) {
     _setPlacesListFocus(false);
   }
 });
@@ -3396,6 +4312,15 @@ function _placeSkeletonHTML(count = 6) {
   ).join("");
 }
 
+function _showPlacesListSkeleton() {
+  const list = document.getElementById("places-list");
+  if (!list) return;
+  document.getElementById("places-empty")?.classList.add("hide");
+  const count = document.getElementById("places-ct");
+  if (count) count.textContent = "";
+  if (!list.querySelector(".pl-skeleton")) list.innerHTML = _placeSkeletonHTML();
+}
+
 const CROSSFADE_MS = 150;
 let _crossFadeTimer = 0;
 
@@ -3403,8 +4328,20 @@ let _crossFadeTimer = 0;
  * Cross-fade the places list: fade out → swap content → fade in with stagger.
  * Falls back to instant swap on mobile or when the sheet is closed.
  */
-function _crossFadePlacesList() {
+function _crossFadePlacesList(direction = "forward") {
   const scroll = document.getElementById("places-scroll");
+  if (window.innerWidth <= 768) {
+    clearTimeout(_crossFadeTimer);
+    scroll.dataset.phoneFilterDirection = direction;
+    scroll.classList.remove("places-filter-slide-forward", "places-filter-slide-back");
+    void scroll.offsetWidth;
+    scroll.classList.add(`places-filter-slide-${direction}`);
+    renderPlacesList();
+    _crossFadeTimer = setTimeout(() => {
+      scroll.classList.remove("places-filter-slide-forward", "places-filter-slide-back");
+    }, 320);
+    return;
+  }
   if (window.innerWidth <= 768 || placesSheet.classList.contains("shut")) {
     if (_isPlacesListFocusActive()) {
       renderPlacesList();
@@ -3425,12 +4362,12 @@ function renderPlacesList() {
   const list = document.getElementById("places-list");
   const empty = document.getElementById("places-empty");
   const ct = document.getElementById("places-ct");
+  if (list) list.dataset.placesRendered = "true";
+  _placesDirty = false;
 
   // Show skeleton placeholders while data is still loading
   if (!placesLoaded) {
-    empty.classList.add("hide");
-    ct.textContent = "";
-    list.innerHTML = _placeSkeletonHTML();
+    _showPlacesListSkeleton();
     return;
   }
 
@@ -3447,11 +4384,19 @@ function renderPlacesList() {
     filtered = filtered.filter((p) => isPlaceOpenNow(p.hours) === true);
   }
 
-  // Hide entire toolbar row when the tab has no data to search/sort/filter
+  if (_ratedFilter) {
+    filtered = filtered.filter((p) => getPlaceRating(p.id) !== null);
+  }
+
+  // Keep the controls available when a filter/search has reduced the results
+  // to zero; users need them to recover from an empty result.
   const _preSearchCount = filtered.length +
     (activeTypeFilter === "saved" ? getSavedPins().length + getVisitedIds().length : 0);
-  _tfRow.classList.toggle("hide", _preSearchCount === 0);
-  if (_preSearchCount === 0 && _plSearchWrap.classList.contains("open")) {
+  const hasPlacesToRefine = isPhone()
+    ? placesLoaded && (placesData.length > 0 || getSavedPins().length > 0 || getVisitedIds().length > 0)
+    : _preSearchCount > 0;
+  _tfRow.classList.toggle("hide", !hasPlacesToRefine);
+  if (!hasPlacesToRefine && _plSearchWrap.classList.contains("open")) {
     _closePlaceSearch();
   }
 
@@ -3572,11 +4517,19 @@ function renderPlacesList() {
     pin,
   }));
   const shouldGroupMainPlaces = activeTypeFilter === "saved" || activeSortField === "default";
+  const flattenSavedSections = isPhone() && activeTypeFilter === "saved";
+  const savedPlacesHTML = flattenSavedSections
+    ? [...placeEntries, ...pinEntries].map((entry, i) => entry.place
+      ? _buildCard(entry.place, i)
+      : _buildPinCardHTML(entry.pin, i)).join("")
+    : "";
   const regularHTML = shouldGroupMainPlaces
-    ? buildGroupedPlacesHTML(
-      [...placeEntries, ...pinEntries],
-      activeTypeFilter === "saved" ? SAVED_BOOKMARKED_GROUP : "",
-    )
+    ? flattenSavedSections
+      ? savedPlacesHTML
+      : buildGroupedPlacesHTML(
+        [...placeEntries, ...pinEntries],
+        activeTypeFilter === "saved" ? SAVED_BOOKMARKED_GROUP : "",
+      )
     : sorted.map((p, i) => _buildCard(p, i)).join("");
   const pinHTML = shouldGroupMainPlaces
     ? ""
@@ -3598,16 +4551,17 @@ function renderPlacesList() {
     }
   }
 
-  // Saved tab sections collapse as a whole. Their city groups remain nested
-  // inside and can be collapsed independently.
+  // Phone saved sections stay flat; desktop retains its existing city grouping.
   const bookmarkedHTML = activeTypeFilter === "saved"
     ? buildSectionHTML(SAVED_BOOKMARKED_GROUP, "Bookmarks", sorted.length + customPins.length, regularHTML + pinHTML)
     : regularHTML + pinHTML;
 
   let visitedHTML = "";
   if (visitedPlacesList.length) {
-    const visitedGroups = buildGroupedPlacesHTML(visitedPlacesList.map((place) => ({ place })), SAVED_VISITED_GROUP);
-    visitedHTML = buildSectionHTML(SAVED_VISITED_GROUP, "Visited", visitedPlacesList.length, visitedGroups);
+    const visitedInnerHTML = isPhone()
+      ? visitedPlacesList.map((place, i) => _buildCard(place, sorted.length + customPins.length + i)).join("")
+      : buildGroupedPlacesHTML(visitedPlacesList.map((place) => ({ place })), SAVED_VISITED_GROUP);
+    visitedHTML = buildSectionHTML(SAVED_VISITED_GROUP, "Visited", visitedPlacesList.length, visitedInnerHTML);
   }
 
   list.innerHTML = recentHtml + bookmarkedHTML + visitedHTML;
@@ -3625,9 +4579,141 @@ const _eventsList = document.getElementById("events-list");
 const _evFilteredList = document.getElementById("ev-filtered-list");
 const _evEmptyState = document.getElementById("ev-empty-state");
 const _evMosqueFilter = document.getElementById("ev-mosque-filter");
+const _evRefineRow = document.getElementById("ev-refine-row");
+const _evSearchWrap = document.getElementById("ev-search-wrap");
+const _evSearchInput = document.getElementById("ev-search-input");
+const _evSearchIcnBtn = document.getElementById("ev-search-icn-btn");
+const _evFilterWrap = document.getElementById("ev-filter-wrap");
+const _evFilterToggle = document.getElementById("ev-filter-toggle");
+const _evFilterCount = document.getElementById("ev-filter-count");
+const _evFilterDropdown = document.getElementById("ev-filter-dropdown");
+const _evLocationOptions = document.getElementById("ev-location-options");
+const _evGroupCityOption = document.getElementById("ev-group-city-option");
+const _evSortWrap = document.getElementById("ev-sort-wrap");
+const _evSortToggle = document.getElementById("ev-sort-toggle");
+const _evSortLabel = document.getElementById("ev-sort-label");
+const _evSortDropdown = document.getElementById("ev-sort-dropdown");
+const _evClearFilters = document.getElementById("events-clear-filters");
 
-let _evActiveFilter = "upcoming";
+let _evActiveFilter = "all";
 let _evNearbySort = false;
+let _evSortField = "date";
+let _evSortDir = "asc";
+let _evSearchQuery = "";
+let _evSearchDebounce = 0;
+let _evGroupByCity = true;
+const _evCollapsedCities = new Set();
+const _EV_SORT_LABELS = { date: "Date", name: "Name", location: "Location" };
+const EVENT_RECENT_KEY = "hf_recent_events";
+const EVENT_SAVED_KEY = "hf_saved_events";
+const EVENT_ATTENDED_KEY = "hf_attended_events";
+const _readEventIdList = (key) => {
+  try {
+    const value = JSON.parse(localStorage.getItem(key) || "[]");
+    return Array.isArray(value) ? value.map((id) => String(id)) : [];
+  } catch (_) {
+    return [];
+  }
+};
+let _evRecentIds = _readEventIdList(EVENT_RECENT_KEY);
+let _evSavedIds = new Set(_readEventIdList(EVENT_SAVED_KEY));
+let _evAttendedIds = new Set(_readEventIdList(EVENT_ATTENDED_KEY));
+const _eventDetailEl = document.getElementById("event-detail-sheet");
+const _eventDetailToolbar = document.getElementById("event-detail-toolbar");
+const _eventDetailTitle = document.getElementById("event-detail-title");
+const _eventDetailBody = document.getElementById("event-detail-body");
+const _eventDetailActions = document.getElementById("event-detail-actions");
+const _eventDetailCloseBtn = document.getElementById("event-detail-close");
+let _eventDetailFromEvents = false;
+let _eventDetailEventOnly = false;
+
+function _trackRecentlyViewedEvent(id) {
+  const key = String(id);
+  const nextIds = [key, ..._evRecentIds.filter((item) => item !== key)].slice(0, 5);
+  const changed = nextIds.length !== _evRecentIds.length
+    || nextIds.some((value, index) => value !== _evRecentIds[index]);
+  _evRecentIds = nextIds;
+  try { localStorage.setItem(EVENT_RECENT_KEY, JSON.stringify(_evRecentIds)); } catch (_) {}
+  if (changed) {
+    window.dispatchEvent(new CustomEvent(EVT.RECENTLY_VIEWED_CHANGED, {
+      detail: { kind: "event", id: key },
+    }));
+  }
+}
+
+function _isEventSaved(id) {
+  return _evSavedIds.has(String(id));
+}
+
+function _setEventSaved(id, saved) {
+  const key = String(id);
+  if (saved) _evSavedIds.add(key);
+  else _evSavedIds.delete(key);
+  try { localStorage.setItem(EVENT_SAVED_KEY, JSON.stringify([..._evSavedIds])); } catch (_) {}
+}
+
+function _isEventAttended(id) {
+  return _evAttendedIds.has(String(id));
+}
+
+function _setEventAttended(id, attended) {
+  const key = String(id);
+  if (attended) _evAttendedIds.add(key);
+  else _evAttendedIds.delete(key);
+  try { localStorage.setItem(EVENT_ATTENDED_KEY, JSON.stringify([..._evAttendedIds])); } catch (_) {}
+}
+
+function _eventBookmarkSVG(saved) {
+  return `<svg width="14" height="14" viewBox="0 0 24 24" fill="${saved ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>`;
+}
+
+function _syncEventSaveControls(id) {
+  const key = String(id);
+  const saved = _isEventSaved(key);
+  document.querySelectorAll(".ev-overlay-save-btn, .ev-detail-save-btn").forEach((button) => {
+    if (String(button.dataset.evSaveId || button.dataset.eventSaveId) !== key) return;
+    button.classList.toggle("active", saved);
+    const label = saved ? "Remove from saved" : "Save event";
+    button.setAttribute("aria-label", label);
+    button.setAttribute("aria-pressed", String(saved));
+    button.title = label;
+    button.innerHTML = _eventBookmarkSVG(saved);
+  });
+}
+
+function _toggleEventSaved(id) {
+  const saved = !_isEventSaved(id);
+  const event = eventsData.find((item) => String(item.id) === String(id));
+  _setEventSaved(id, saved);
+  track("event_saved", { event_id: String(id), saved });
+  _syncEventSaveControls(id);
+  _renderEventsList({ animate: false });
+  showToast(saved ? "Event saved" : "Event removed from saved", saved ? "check" : "info", event?.title || "Event");
+}
+
+function _syncEventAttendanceControls(id) {
+  const key = String(id);
+  const attended = _isEventAttended(key);
+  document.querySelectorAll(".ev-detail-attend-btn").forEach((button) => {
+    if (String(button.dataset.eventAttendId) !== key) return;
+    button.classList.toggle("active", attended);
+    button.dataset.state = attended ? "yes" : "";
+    const label = attended ? "Attended" : "Mark as attended";
+    button.setAttribute("aria-label", label);
+    button.title = label;
+    button.setAttribute("aria-pressed", String(attended));
+  });
+}
+
+function _toggleEventAttended(id) {
+  const attended = !_isEventAttended(id);
+  const event = eventsData.find((item) => String(item.id) === String(id));
+  _setEventAttended(id, attended);
+  track("event_attended", { event_id: String(id), attended });
+  _syncEventAttendanceControls(id);
+  _renderEventsList({ animate: false });
+  showToast(attended ? "Event marked as attended" : "Attendance removed", attended ? "check" : "info", event?.title || "Event");
+}
 
 export function renderEventsPill() {
   // Events now has a permanent destination in the five-item navigation.
@@ -3638,6 +4724,7 @@ export function renderEventsPill() {
   // Count upcoming events for badge
   const today = _todayMidnight();
   const upcomingCount = eventsData.filter((ev) => {
+    if (eventHasEnded(ev)) return false;
     if (ev.recurring) return true;
     if (ev.date) return new Date(ev.date + "T00:00:00") >= today;
     return false;
@@ -3652,7 +4739,86 @@ export function renderEventsPill() {
   badge.textContent = upcomingCount;
 
   _populateEvMosqueFilter();
+  _updateEventFilterButton();
+  _updateEventSortButton();
+  _updateEventClearButton();
   _renderEventsList();
+}
+
+function _updateEventClearButton() {
+  const dirty = _evActiveFilter !== "all"
+    || Boolean(_evMosqueFilter?.value)
+    || _evNearbySort
+    || _evSortField !== "date"
+    || _evSortDir !== "asc"
+    || Boolean(_evSearchQuery.trim())
+    || !_evGroupByCity;
+  _evClearFilters?.classList.toggle("hide", !dirty);
+}
+
+function _updateEventFilterButton() {
+  if (!_evFilterToggle || !_evFilterDropdown) return;
+  const hasLocation = Boolean(_evMosqueFilter?.value);
+  const filterCount = hasLocation ? 1 : 0;
+  _evFilterCount?.classList.toggle("hide", filterCount === 0);
+  if (_evFilterCount) _evFilterCount.textContent = String(filterCount);
+  _evFilterToggle.classList.toggle("has-active", filterCount > 0);
+  _evFilterToggle.classList.toggle("open", !_evFilterDropdown.classList.contains("shut"));
+  _evFilterToggle.setAttribute("aria-expanded", String(!_evFilterDropdown.classList.contains("shut")));
+  _evFilterDropdown.querySelectorAll("[data-event-location]").forEach((button) => {
+    const active = button.dataset.eventLocation === (_evMosqueFilter?.value || "");
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-checked", String(active));
+  });
+  _evGroupCityOption?.classList.toggle("active", _evGroupByCity);
+  _evGroupCityOption?.setAttribute("aria-pressed", String(_evGroupByCity));
+  _updateEventClearButton();
+}
+
+function _closeEventFilterDropdown() {
+  _evFilterDropdown?.classList.add("shut");
+  _evFilterToggle?.classList.remove("open");
+  _evFilterToggle?.setAttribute("aria-expanded", "false");
+}
+
+function _updateEventSortButton() {
+  if (!_evSortLabel || !_evSortDropdown || !_evSortToggle) return;
+  const isActive = _evSortField !== "date" || _evSortDir !== "asc";
+  const arrow = _evSortDir === "asc" ? "↑" : "↓";
+  _evSortLabel.textContent = isActive ? `${_EV_SORT_LABELS[_evSortField]} ${arrow}` : _EV_SORT_LABELS.date;
+  _evSortToggle.classList.toggle("has-active", isActive);
+  _evSortToggle.setAttribute("aria-expanded", String(!_evSortDropdown.classList.contains("shut")));
+  _evSortDropdown.querySelectorAll("[data-sort-field]").forEach((button) =>
+    button.classList.toggle("active", button.dataset.sortField === _evSortField),
+  );
+  _evSortDropdown.querySelectorAll("[data-sort-dir]").forEach((button) => {
+    button.classList.toggle("active", button.dataset.sortDir === _evSortDir);
+  });
+  _updateEventClearButton();
+}
+
+function _closeEventSortDropdown() {
+  _evSortDropdown?.classList.add("shut");
+  _evSortToggle?.classList.remove("open");
+  _evSortToggle?.setAttribute("aria-expanded", "false");
+}
+
+function _openEventSearch() {
+  _evRefineRow?.classList.add("pl-searching");
+  _evSearchWrap?.classList.add("open");
+  setTimeout(() => _evSearchInput?.focus(), 60);
+}
+
+function _closeEventSearch() {
+  _evRefineRow?.classList.remove("pl-searching");
+  _evSearchWrap?.classList.remove("open");
+  if (_evSearchQuery) {
+    _evSearchQuery = "";
+    _evSearchInput.value = "";
+    _renderEventsList();
+  }
+  if (_evSearchInput) _evSearchInput.value = "";
+  _updateEventClearButton();
 }
 
 /** Populate the location dropdown filter with directory places that have events. */
@@ -3662,6 +4828,10 @@ function _populateEvMosqueFilter() {
   const places = placesData.filter((p) => placeIds.has(p.id)).sort((a, b) => a.name.localeCompare(b.name));
   _evMosqueFilter.innerHTML = `<option value="">All locations</option>` +
     places.map((p) => `<option value="${escA(p.id)}">${esc(p.name)}</option>`).join("");
+  if (_evLocationOptions) {
+    _evLocationOptions.innerHTML = `<button class="sort-opt active" type="button" role="menuitemradio" aria-checked="true" data-event-location="">All locations</button>` +
+      places.map((p) => `<button class="sort-opt" type="button" role="menuitemradio" aria-checked="false" data-event-location="${escA(p.id)}">${esc(p.name)}</button>`).join("");
+  }
 }
 
 /**
@@ -3671,6 +4841,8 @@ function _populateEvMosqueFilter() {
 function _filterEvents() {
   const today = _todayMidnight();
   const mosqueId = _evMosqueFilter ? _evMosqueFilter.value : "";
+  const searchQuery = _evSearchQuery.trim().toLowerCase();
+  const searchTerms = searchQuery ? getExpandedSearchTerms(searchQuery) : [];
 
   // Date range for this-week and this-month
   const endOfWeek = new Date(today);
@@ -3684,15 +4856,29 @@ function _filterEvents() {
   return eventsData.map((ev) => {
     const nd = _nextEventDate(ev);
     const place = placesData.find((p) => p.id === ev.placeId);
-    const lat = place ? place.lat : ev.lat;
-    const lng = place ? place.lng : ev.lng;
+    const lat = ev.lat != null ? ev.lat : place?.lat;
+    const lng = ev.lng != null ? ev.lng : place?.lng;
     const dist = hasLoc && lat != null && lng != null
       ? haversineDistance(loc.lat, loc.lng, lat, lng)
       : null;
     return { ev, nextDate: nd, dist, place };
-  }).filter(({ ev, nextDate }) => {
+  }).filter(({ ev, nextDate, place }) => {
+    if (searchTerms.length && !_matchesSearchText([
+      ev.title,
+      ev.location,
+      ev.locationName,
+      ev.organizerName,
+      ev.description,
+      place?.name,
+    ].filter(Boolean).join(" "), searchTerms)) return false;
+
     // Location filter (only applies to events anchored to an existing place)
     if (mosqueId && ev.placeId !== mosqueId) return false;
+
+    const isPast = eventHasEnded(ev);
+    if (_evActiveFilter === "saved") return _isEventSaved(ev.id) || _isEventAttended(ev.id);
+    if (_evActiveFilter === "past") return Boolean(isPast);
+    if (isPast) return false;
 
     // Date filter
     switch (_evActiveFilter) {
@@ -3715,23 +4901,151 @@ function _filterEvents() {
         return true;
     }
   }).sort((a, b) => {
+    const direction = _evSortDir === "desc" ? -1 : 1;
+
     // If nearby sort active, sort by distance
     if (_evNearbySort && a.dist != null && b.dist != null) {
       return a.dist - b.dist;
     }
+
+    if (_evSortField === "name") {
+      return direction * String(a.ev.title || "").localeCompare(String(b.ev.title || ""));
+    }
+    if (_evSortField === "location") {
+      const aLocation = a.place?.name || a.ev.locationName || a.ev.location || "";
+      const bLocation = b.place?.name || b.ev.locationName || b.ev.location || "";
+      return direction * String(aLocation).localeCompare(String(bLocation));
+    }
+
     // Default: by next occurrence date
-    if (a.nextDate && b.nextDate) return a.nextDate - b.nextDate;
+    if (a.nextDate && b.nextDate) return direction * (a.nextDate - b.nextDate);
     if (a.nextDate) return -1;
     if (b.nextDate) return 1;
     return 0;
   });
 }
 
+function _eventCityLabel({ ev, place }) {
+  return String(place
+    ? getPlaceCity(place)
+    : ev.city || ev.cityName || extractCityFromAddress(ev.address || ev.location) || "Other places").trim();
+}
+
+function _buildEventsListCard({ ev, nextDate, dist, place, recent = false }) {
+  const location = place?.name || ev.locationName || ev.location || ev.address || "Location to be announced";
+  const dateStr = _formatEventDate(ev);
+  const timeStr = ev.time ? ev.time + (ev.endTime ? ` - ${ev.endTime}` : "") : "";
+  const dateLabel = nextDate
+    ? nextDate.toLocaleDateString("en-GB", { weekday: "short", month: "short", day: "numeric" })
+    : (dateStr || "Date to be announced");
+  const distanceLabel = dist != null
+    ? (dist < 1 ? Math.round(dist * 1000) + " m" : dist.toFixed(1) + " km")
+    : "";
+  const saved = _isEventSaved(ev.id);
+  return `<div class="ev-overlay-card ev-place-card pl-card" role="button" tabindex="0" data-event-recent="${recent ? "true" : "false"}" data-event-city="${escA(_eventCityLabel({ ev, place }))}" data-place-id="${escA(ev.placeId || "")}" data-ev-url="${escA(ev.url || "")}" data-ev-id="${escA(ev.id)}">
+    <span class="ev-card-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></span>
+    <span class="ev-card-name"><span class="ev-card-title">${esc(ev.title || "Event")}</span></span>
+    <span class="ev-card-location">${esc(location)}</span>
+    <span class="ev-card-meta">
+      <span class="ev-card-date">${esc(dateLabel)}</span>
+      ${timeStr ? `<span class="ev-card-time">${esc(timeStr)}</span>` : ""}
+      ${ev.recurring ? `<span class="ev-card-badge">${esc(formatRecurrence(ev.recurrence) || "Recurring")}</span>` : ""}
+      ${ev.organizerName ? `<span class="ev-card-organizer">${esc(ev.organizerName)}</span>` : ""}
+      ${distanceLabel ? `<span class="ev-card-distance pl-dist">${esc(distanceLabel)}</span>` : ""}
+    </span>
+    <span class="ev-card-acts">
+      <button type="button" class="ev-overlay-save-btn${saved ? " active" : ""}" data-ev-save-id="${escA(ev.id)}" title="${saved ? "Remove from saved" : "Save event"}" aria-label="${saved ? "Remove from saved" : "Save event"}">${_eventBookmarkSVG(saved)}</button>
+      ${ev.url ? `<a href="${escA(ev.url)}" target="_blank" rel="noopener noreferrer" class="ev-overlay-link-btn" title="Open event page" aria-label="Open event page"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>` : ""}
+      <span class="ev-card-arrow" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>
+    </span>
+  </div>`;
+}
+
+function _buildEventShareUrl(ev) {
+  return `${location.origin}${location.pathname}?event=${encodeURIComponent(ev.id)}`;
+}
+
+function _buildEventCityGroup(key, label, cards, extraClass = "") {
+  const section = document.createElement("section");
+  section.className = `ev-city-group${extraClass ? ` ${extraClass}` : ""}`;
+  section.dataset.cityGroup = key;
+  const header = document.createElement("div");
+  header.className = "ev-city-hdr pl-city-hdr";
+  header.dataset.cityGroup = key;
+  if (_evCollapsedCities.has(key)) header.classList.add("is-collapsed");
+  const toggle = document.createElement("button");
+  toggle.className = "ev-city-toggle pl-city-toggle";
+  toggle.type = "button";
+  toggle.setAttribute("aria-expanded", String(!_evCollapsedCities.has(key)));
+  const arrow = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  arrow.classList.add("ev-city-arrow", "pl-city-arrow");
+  arrow.setAttribute("width", "12");
+  arrow.setAttribute("height", "12");
+  arrow.setAttribute("viewBox", "0 0 24 24");
+  arrow.setAttribute("fill", "none");
+  arrow.setAttribute("stroke", "currentColor");
+  arrow.setAttribute("stroke-width", "2.5");
+  arrow.setAttribute("stroke-linecap", "round");
+  arrow.setAttribute("stroke-linejoin", "round");
+  arrow.innerHTML = "<polyline points=\"6 9 12 15 18 9\" />";
+  const name = document.createElement("span");
+  name.className = "ev-city-name pl-city-name";
+  name.textContent = label;
+  const count = document.createElement("span");
+  count.className = "ev-city-count pl-city-count";
+  toggle.append(arrow, name);
+  header.append(toggle, count);
+  const body = document.createElement("div");
+  body.className = "ev-city-group-body pl-city-group-body";
+  body.dataset.cityGroupBody = key;
+  if (_evCollapsedCities.has(key)) body.classList.add("shut");
+  const inner = document.createElement("div");
+  inner.className = "pl-city-group-inner";
+  const list = document.createElement("ul");
+  list.className = "ev-city-group-list pl-city-group-list";
+  list.append(...cards);
+  count.textContent = String(cards.length);
+  inner.append(list);
+  body.append(inner);
+  section.append(header, body);
+  return section;
+}
+
+function _buildEventSavedSection(key, label, items) {
+  const holder = document.createElement("div");
+  holder.innerHTML = items.map((item) => _buildEventsListCard(item)).join("");
+  return _buildEventCityGroup(key, label, [...holder.children], "ev-saved-section");
+}
+
+function _eventSkeletonHTML(count = 4) {
+  return Array.from({ length: count }, (_, index) =>
+    `<div class="ev-overlay-card ev-overlay-card--skeleton" style="--i:${index}" aria-hidden="true"><span class="skel-bone"></span><span class="skel-bone"></span><span class="skel-bone"></span></div>`
+  ).join("");
+}
+
 function _renderEventsList({ animate = !_eventsOverlay?.classList.contains("hide") } = {}) {
   if (!_evFilteredList) return;
   const filtered = _filterEvents();
+  const phoneCount = document.getElementById("phone-events-count");
+  if (phoneCount) {
+    const countLabel = !eventsLoaded
+      ? ""
+      : filtered.length
+        ? `${filtered.length} event${filtered.length === 1 ? "" : "s"}`
+        : "No events";
+    phoneCount.textContent = !eventsLoaded ? "" : isPhone() ? countLabel : `${countLabel} nearby`;
+  }
 
   animateElementHeight(_eventsCard, () => {
+  if (!eventsLoaded) {
+    _evEmptyState.classList.add("hide");
+    _evFilteredList.setAttribute("aria-busy", "true");
+    if (!_evFilteredList.querySelector(".ev-overlay-card--skeleton")) {
+      _evFilteredList.innerHTML = _eventSkeletonHTML();
+    }
+    return;
+  }
+  _evFilteredList.setAttribute("aria-busy", "false");
   if (!filtered.length) {
     _evFilteredList.innerHTML = "";
     _evEmptyState.classList.remove("hide");
@@ -3739,7 +5053,25 @@ function _renderEventsList({ animate = !_eventsOverlay?.classList.contains("hide
   }
   _evEmptyState.classList.add("hide");
 
-  _evFilteredList.innerHTML = filtered.map(({ ev, nextDate, dist, place }) => {
+  if (_evActiveFilter === "saved") {
+    const bookmarked = filtered.filter(({ ev }) => _isEventSaved(ev.id));
+    const attended = filtered.filter(({ ev }) => _isEventAttended(ev.id));
+    _evFilteredList.replaceChildren(
+      ...(bookmarked.length ? [_buildEventSavedSection("__saved_bookmarked_events__", "Bookmarks", bookmarked)] : []),
+      ...(attended.length ? [_buildEventSavedSection("__saved_attended_events__", "Attended", attended)] : []),
+    );
+    return;
+  }
+
+  const recentEvents = _evActiveFilter === "all" && !_evSearchQuery.trim() && !_evMosqueFilter?.value
+    ? _evRecentIds.map((id) => filtered.find((item) => String(item.ev.id) === id)).filter(Boolean)
+    : [];
+  const eventCardsHTML = filtered.map((item) => _buildEventsListCard(item)).join("");
+  const recentCardsHTML = recentEvents
+    .map((item) => _buildEventsListCard({ ...item, recent: true }))
+    .join("");
+  /*
+  const legacyEventCardsHTML = filtered.map(({ ev, nextDate, dist, place }) => {
     const placeName = place ? esc(place.name) : (ev.locationName ? esc(ev.locationName) : "");
     const organizerLine = ev.organizerName ? `<span class="ev-overlay-organizer">Organized by ${esc(ev.organizerName)}</span>` : "";
     const dateStr = _formatEventDate(ev);
@@ -3748,12 +5080,14 @@ function _renderEventsList({ animate = !_eventsOverlay?.classList.contains("hide
       ? `<span class="ev-recur-badge">${esc(formatRecurrence(ev.recurrence) || "Recurring")}</span>`
       : "";
     const nextDateBadge = nextDate
-      ? `<span class="ev-date-badge">${esc(nextDate.toLocaleDateString("en-GB", { weekday: "short", month: "short", day: "numeric" }))}</span>`
+      ? (isPhone()
+        ? `<span class="ev-date-badge" aria-label="${escA(nextDate.toLocaleDateString("en-GB", { weekday: "short", month: "short", day: "numeric" }))}"><small>${esc(nextDate.toLocaleDateString("en-GB", { month: "short" }))}</small><strong>${esc(nextDate.toLocaleDateString("en-GB", { day: "numeric" }))}</strong></span>`
+        : `<span class="ev-date-badge">${esc(nextDate.toLocaleDateString("en-GB", { weekday: "short", month: "short", day: "numeric" }))}</span>`)
       : (dateStr && !ev.recurring ? `<span class="ev-date-badge">${esc(dateStr)}</span>` : "");
     const distBadge = dist != null
       ? `<span class="ev-dist-badge">${dist < 1 ? Math.round(dist * 1000) + " m" : dist.toFixed(1) + " km"}</span>`
       : "";
-    return `<div class="ev-overlay-card" role="button" tabindex="0" data-place-id="${escA(ev.placeId || "")}" data-ev-url="${escA(ev.url || "")}" data-ev-id="${escA(ev.id)}">
+    return `<div class="ev-overlay-card" role="button" tabindex="0" data-event-city="${escA(_eventCityLabel({ ev, place }))}" data-place-id="${escA(ev.placeId || "")}" data-ev-url="${escA(ev.url || "")}" data-ev-id="${escA(ev.id)}">
       <div class="ev-overlay-top">
         <div class="ev-overlay-info">
           <span class="ev-overlay-title">${esc(ev.title)}</span>
@@ -3770,8 +5104,99 @@ function _renderEventsList({ animate = !_eventsOverlay?.classList.contains("hide
       </div>
       ${ev.description ? `<p class="ev-overlay-desc">${esc(ev.description)}</p>` : ""}
     </div>`;
-  }).join("");
+  }).join(""); */
+  _evFilteredList.innerHTML = recentCardsHTML + eventCardsHTML;
+  if (_evGroupByCity) {
+    const recentCards = [..._evFilteredList.querySelectorAll('.ev-overlay-card[data-event-recent="true"]')];
+    const groups = new Map();
+    _evFilteredList.querySelectorAll('.ev-overlay-card[data-event-recent="false"]').forEach((card) => {
+      const city = card.dataset.eventCity || "Other places";
+      const key = city.toLocaleLowerCase();
+      let group = groups.get(key);
+      if (!group) {
+        group = { cards: [], city };
+        groups.set(key, group);
+      }
+      group.cards.push(card);
+    });
+    const sections = [];
+    if (recentCards.length) {
+      sections.push(_buildEventCityGroup("__recent_events__", "Recently viewed", recentCards, "ev-recent-group"));
+      if (groups.size) {
+        const divider = document.createElement("div");
+        divider.className = "ev-section-hdr ev-section-hdr--main";
+        divider.textContent = "All events";
+        sections.push(divider);
+      }
+    }
+    sections.push(...[...groups.entries()].map(([key, group]) => _buildEventCityGroup(key, group.city, group.cards)));
+    _evFilteredList.replaceChildren(...sections);
+  }
   }, { skip: !animate || _eventsOverlay?.classList.contains("hide") });
+}
+
+function _recentEventsForRenderedList() {
+  if (_evActiveFilter !== "all" || _evSearchQuery.trim() || _evMosqueFilter?.value) return [];
+  const filtered = _filterEvents();
+  return _evRecentIds
+    .map((id) => filtered.find((item) => String(item.ev.id) === id))
+    .filter(Boolean);
+}
+
+function _eventCardElements(items) {
+  const cards = document.createElement("template");
+  cards.innerHTML = items
+    .map((item) => _buildEventsListCard({ ...item, recent: true }))
+    .join("");
+  return [...cards.content.children];
+}
+
+function _refreshRecentlyViewedEventsSection() {
+  if (!_evFilteredList) return;
+
+  const recentEvents = _recentEventsForRenderedList();
+  if (_evGroupByCity) {
+    const recentGroup = [..._evFilteredList.children]
+      .find((child) => child.dataset.cityGroup === "__recent_events__");
+
+    if (!recentEvents.length) {
+      recentGroup?.remove();
+      _evFilteredList.querySelector(":scope > .ev-section-hdr--main")?.remove();
+      return;
+    }
+
+    const cards = _eventCardElements(recentEvents);
+    if (recentGroup) {
+      const recentList = recentGroup.querySelector(":scope > .ev-city-group-body .ev-city-group-list");
+      if (recentList) recentList.replaceChildren(...cards);
+      recentGroup.querySelector(".ev-city-count").textContent = String(cards.length);
+      return;
+    }
+
+    const section = _buildEventCityGroup("__recent_events__", "Recently viewed", cards, "ev-recent-group");
+    const firstAllGroup = [..._evFilteredList.children]
+      .find((child) => child.classList.contains("ev-city-group"));
+    const fragment = document.createDocumentFragment();
+    fragment.append(section);
+    if (firstAllGroup) {
+      const divider = document.createElement("div");
+      divider.className = "ev-section-hdr ev-section-hdr--main";
+      divider.textContent = "All events";
+      fragment.append(divider);
+    }
+    _evFilteredList.insertBefore(fragment, firstAllGroup || null);
+    return;
+  }
+
+  const currentRecentCards = [..._evFilteredList.children]
+    .filter((child) => child.dataset.eventRecent === "true");
+  currentRecentCards.forEach((card) => card.remove());
+  if (!recentEvents.length) return;
+
+  const cards = _eventCardElements(recentEvents);
+  const firstAllCard = [..._evFilteredList.children]
+    .find((child) => child.dataset.eventRecent !== "true");
+  cards.forEach((card) => _evFilteredList.insertBefore(card, firstAllCard || null));
 }
 
 // ── Filter bar event handlers ────────────────────────────────────────────────
@@ -3797,43 +5222,472 @@ document.getElementById("ev-filter-bar")?.addEventListener("click", (e) => {
     chip.classList.add("active");
     _evActiveFilter = filter;
   }
+  _updateEventClearButton();
   _renderEventsList();
 });
 
-_evMosqueFilter?.addEventListener("change", () => _renderEventsList());
+_evClearFilters?.addEventListener("click", () => {
+  _evActiveFilter = "all";
+  _evNearbySort = false;
+  _evSortField = "date";
+  _evSortDir = "asc";
+  _evSearchQuery = "";
+  _evGroupByCity = true;
+  _evCollapsedCities.clear();
+  if (_evMosqueFilter) _evMosqueFilter.value = "";
+  if (_evSearchInput) _evSearchInput.value = "";
+  _evRefineRow?.classList.remove("pl-searching");
+  _evSearchWrap?.classList.remove("open");
+  _closeEventFilterDropdown();
+  _closeEventSortDropdown();
+  document.querySelectorAll("#ev-filter-bar .ev-filter-chip").forEach((chip) => {
+    chip.classList.toggle("active", chip.dataset.filter === "all");
+  });
+  _updateEventFilterButton();
+  _updateEventSortButton();
+  _updateEventClearButton();
+  _eventsList.scrollTop = 0;
+  _renderEventsList();
+});
+
+_evMosqueFilter?.addEventListener("change", () => {
+  _updateEventFilterButton();
+  _renderEventsList();
+});
+
+_evFilterToggle?.addEventListener("click", (event) => {
+  event.stopPropagation();
+  if (_evSearchWrap?.classList.contains("open")) _closeEventSearch();
+  _closeEventSortDropdown();
+  const isOpen = !_evFilterDropdown.classList.contains("shut");
+  _evFilterDropdown.classList.toggle("shut", isOpen);
+  _updateEventFilterButton();
+});
+
+_evFilterDropdown?.addEventListener("click", (event) => {
+  event.stopPropagation();
+  const locationOption = event.target.closest("[data-event-location]");
+  if (locationOption) {
+    _evMosqueFilter.value = locationOption.dataset.eventLocation || "";
+    _updateEventFilterButton();
+    _closeEventFilterDropdown();
+    _renderEventsList();
+    return;
+  }
+  const groupOption = event.target.closest("[data-group-by-city]");
+  if (groupOption) {
+    _evGroupByCity = !_evGroupByCity;
+    _updateEventFilterButton();
+    _closeEventFilterDropdown();
+    _renderEventsList();
+  }
+});
+
+_evSearchIcnBtn?.addEventListener("click", (event) => {
+  event.stopPropagation();
+  if (_evSearchWrap?.classList.contains("open")) {
+    _closeEventSearch();
+    _evSearchInput?.blur();
+  } else {
+    _closeEventSortDropdown();
+    _openEventSearch();
+  }
+});
+
+_evSearchInput?.addEventListener("input", () => {
+  clearTimeout(_evSearchDebounce);
+  _evSearchQuery = _evSearchInput.value;
+  _updateEventClearButton();
+  _evSearchDebounce = setTimeout(() => _renderEventsList(), 120);
+});
+
+_evSearchInput?.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    _closeEventSearch();
+    _evSearchInput.blur();
+  }
+});
+
+_evSortToggle?.addEventListener("click", (event) => {
+  event.stopPropagation();
+  if (_evSearchWrap?.classList.contains("open")) _closeEventSearch();
+  const isOpen = !_evSortDropdown.classList.contains("shut");
+  _evSortDropdown.classList.toggle("shut", isOpen);
+  _evSortToggle.classList.toggle("open", !isOpen);
+  _updateEventSortButton();
+});
+
+_evSortDropdown?.addEventListener("click", (event) => {
+  const option = event.target.closest(".sort-opt");
+  if (!option) return;
+  if (option.dataset.sortField) _evSortField = option.dataset.sortField;
+  if (option.dataset.sortDir) _evSortDir = option.dataset.sortDir;
+  _updateEventSortButton();
+  _renderEventsList();
+  _closeEventSortDropdown();
+});
+
+document.addEventListener("click", (event) => {
+  if (!_evSearchWrap?.contains(event.target)) _closeEventSearch();
+  if (!_evFilterWrap?.contains(event.target)) _closeEventFilterDropdown();
+  if (!_evSortWrap?.contains(event.target)) _closeEventSortDropdown();
+});
 
 function _openEventsNavigation() {
+  if (isPhone()) navigatePhonePage("events");
+  _renderEventsList({ animate: false });
   _eventsOverlay.classList.remove("hide");
 }
 
-function _closeEventsNavigation() {
+function _closeEventsNavigation({ leavePhonePage = false } = {}) {
+  if (isPhone()) {
+    if (!leavePhonePage && getPhonePage() === "events") goBackPhonePage();
+    if (leavePhonePage) return;
+  }
   _eventsOverlay.classList.add("hide");
   if (_eventsNavBtn?.classList.contains("active-tab")) setActiveTab(null);
 }
 
+function _eventPlaceAndCoords(ev) {
+  const place = placesData.find((item) => String(item.id) === String(ev.placeId));
+  const latValue = ev.lat ?? place?.lat;
+  const lngValue = ev.lng ?? place?.lng;
+  const lat = latValue == null ? null : Number(latValue);
+  const lng = lngValue == null ? null : Number(lngValue);
+  return { place, lat: Number.isFinite(lat) ? lat : null, lng: Number.isFinite(lng) ? lng : null };
+}
+
+function _markMapFocusArrival() {
+  document.querySelectorAll(".mk-focus-arrive").forEach((element) => element.classList.remove("mk-focus-arrive"));
+  const marker = document.querySelector(".place-mk-wrap.mk-selected, .event-mk-wrap.event-mk-selected");
+  if (!marker) return;
+  marker.classList.add("mk-focus-arrive");
+  window.setTimeout(() => marker.classList.remove("mk-focus-arrive"), 360);
+}
+
+function _focusPhoneMap(event) {
+  if (!isPhone()) return;
+  const lat = Number(event.detail?.lat);
+  const lng = Number(event.detail?.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+  const placeId = event.detail?.placeId || null;
+  const eventId = event.detail?.eventId || null;
+  const token = ++_mapFocusToken;
+  _placeSheetFromListScrollTop = null;
+  closePlaceSheet();
+  closeEventDetail();
+  _mapFocusPlaceId = placeId;
+  _mapFocusEventId = eventId;
+  navigatePhonePage("map");
+  const reducedMotion = isReduceMotionActive();
+  window.setTimeout(() => {
+    if (token !== _mapFocusToken) return;
+    map.resize();
+    focusMapPoint([lng, lat], { method: "jumpTo", zoom: reducedMotion ? 16 : 12.6 });
+    if (reducedMotion) {
+      _setActiveMarker(_mapFocusPlaceId);
+      _setActiveEventMarker(_mapFocusEventId);
+      return;
+    }
+    window.setTimeout(() => {
+      if (token !== _mapFocusToken) return;
+      focusMapPoint([lng, lat], { method: "flyTo", zoom: 16, duration: 760, curve: 1.35, essential: true });
+      map.once("moveend", () => {
+        if (token !== _mapFocusToken) return;
+        _setActiveMarker(_mapFocusPlaceId);
+        _setActiveEventMarker(_mapFocusEventId);
+        _markMapFocusArrival();
+      });
+    }, 430);
+  }, 60);
+}
+
+window.addEventListener(EVT.PHONE_MAP_FOCUS, _focusPhoneMap);
+
+function closeEventDetail() {
+  if (!_eventDetailEl || _eventDetailEl.classList.contains("shut")) return;
+  _clearDetailLocationMap("event");
+  const returnToEvents = _eventDetailFromEvents;
+  const eventOnly = _eventDetailEventOnly;
+  _eventDetailFromEvents = false;
+  _eventDetailEventOnly = false;
+  _activeEventDetailId = null;
+  _activeEventPlaceId = null;
+  clearPhoneWindowState();
+  _eventDetailEl._hideTimeout && clearTimeout(_eventDetailEl._hideTimeout);
+  _eventDetailEl._hideTimeout = null;
+  _eventDetailSnap.close();
+  placeSheetScrim.classList.add("hide");
+  _setActiveMarker(_mapFocusPlaceId);
+  _setActiveEventMarker(_mapFocusEventId);
+  if (eventOnly) addEventOnlyMarkers();
+  _eventDetailEl._hideTimeout = setTimeout(() => {
+    _eventDetailEl.hidden = true;
+    _eventDetailSnap.cleanup();
+    _eventDetailEl._hideTimeout = null;
+  }, 400);
+  if (returnToEvents) {
+    if (isPhone()) {
+      _renderEventsList({ animate: false });
+    } else {
+      _openEventsNavigation();
+    }
+  }
+}
+
+export function openEventDetail(ev, { fromEventsPage = false } = {}) {
+  if (!ev || !_eventDetailEl) return;
+  _clearDetailLocationMap("event");
+  _trackRecentlyViewedEvent(ev.id);
+  const { place, lat, lng } = _eventPlaceAndCoords(ev);
+  const location = place?.name || ev.locationName || ev.location || "";
+  const directionsName = location || ev.address || ev.title || "Event";
+  const date = _nextEventDate(ev);
+  const dateLabel = date
+    ? date.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" })
+    : (_formatEventDate(ev) || "Date to be announced");
+  const timeLabel = ev.time ? `${ev.time}${ev.endTime ? ` - ${ev.endTime}` : ""}` : "Time to be announced";
+  const saved = _isEventSaved(ev.id);
+  const attended = _isEventAttended(ev.id);
+  const canMarkAttended = eventHasOccurred(ev);
+  _eventDetailFromEvents = fromEventsPage;
+  _eventDetailEventOnly = !place && lat !== null && lng !== null;
+  _activeEventDetailId = String(ev.id);
+  _activeEventPlaceId = place?.id ?? null;
+  _eventDetailCloseBtn?.classList.add("event-detail-close--back");
+  _eventDetailCloseBtn?.setAttribute("aria-label", fromEventsPage ? "Back to events" : "Back to map");
+  if (_eventDetailCloseBtn) _eventDetailCloseBtn.innerHTML = _BACK_ICON_SVG;
+  if (place) {
+    _setActiveEventMarker(null);
+    _setActiveMarker(place.id);
+  } else {
+    _setActiveMarker(null);
+    if (_eventDetailEventOnly) {
+      addEventOnlyMarkers(ev.id);
+      _setActiveEventMarker(ev.id);
+    }
+  }
+  if (isPhone()) {
+    pushPhoneWindowState("event-detail");
+  } else {
+    _eventsOverlay.classList.add("hide");
+  }
+  _eventDetailTitle.textContent = ev.title || "Event";
+  const eventVenue = location
+    ? `<strong>${esc(location)}</strong>`
+    : "";
+  const eventAddress = ev.address ? `<span>${esc(ev.address)}</span>` : "";
+  const eventLocation = eventVenue || eventAddress
+    ? `<div class="pp-addr ev-detail-venue">${eventVenue}${eventAddress}</div>`
+    : "";
+  const eventContacts = _buildDetailContactPills({
+    phone: ev.phone || place?.phone,
+    website: ev.website || place?.website,
+    mapsUrl: ev.mapsUrl || place?.mapsUrl,
+    eventUrl: ev.url,
+  });
+  _eventDetailBody.innerHTML = `<div class="pp">
+    <div class="pp-inner ev-detail-inner">
+      <button type="button" class="detail-banner detail-banner--loading" disabled aria-busy="true" aria-label="Loading event photo"></button>
+      <div class="detail-content">
+        <div class="pp-title-row ev-detail-title-row"></div>
+        ${eventLocation}
+        <div class="pp-events ev-detail-schedule">
+          <div class="ev-detail-schedule-grid">
+            <div class="ev-detail-schedule-item"><span class="ev-detail-label">Date</span><strong class="ev-detail-value">${esc(dateLabel)}</strong></div>
+            <div class="ev-detail-schedule-item"><span class="ev-detail-label">Time</span><strong class="ev-detail-value">${esc(timeLabel)}</strong></div>
+            ${ev.recurring ? `<div class="ev-detail-schedule-item ev-detail-schedule-item--full"><span class="ev-detail-label">Repeats</span><strong class="ev-detail-value">${esc(formatRecurrence(ev.recurrence) || "Recurring")}</strong></div>` : ""}
+          </div>
+        </div>
+        ${ev.organizerName ? `<div class="ev-detail-section"><span class="ev-detail-label">Organized by</span><strong class="ev-detail-location">${esc(ev.organizerName)}</strong></div>` : ""}
+        ${ev.description ? `<div class="ev-detail-section"><span class="ev-detail-label">About</span><p class="ev-detail-description">${esc(ev.description)}</p></div>` : ""}
+      </div>
+    </div>
+  </div>`;
+  if (isPhone()) _eventDetailBody.scrollTop = 0;
+  _loadDetailBanner(_eventDetailBody.querySelector(".detail-banner"), place, "Events");
+  if (eventContacts) _eventDetailBody.querySelector(".ev-detail-schedule")?.before(eventContacts);
+  const locationPreview = isPhone()
+    ? _createDetailLocationSection(location || ev.title || "this event", lat, lng, { placeId: place?.id || "", eventId: place ? "" : ev.id })
+    : null;
+  if (locationPreview) _eventDetailBody.querySelector(".ev-detail-schedule")?.after(locationPreview.section);
+  const titleRow = _eventDetailBody.querySelector(".ev-detail-title-row");
+  const titleActions = document.createElement("div");
+  titleActions.className = "pp-title-actions";
+  titleRow.append(_eventDetailTitle, titleActions);
+  const syncTitleActionAlignment = () => {
+    const lineHeight = parseFloat(getComputedStyle(_eventDetailTitle).lineHeight) || 0;
+    titleRow.classList.toggle("pp-title-row--wrapped", _eventDetailTitle.getBoundingClientRect().height > lineHeight + 1);
+  };
+  _eventDetailToolbar.innerHTML = `<div class="pp-hdr ev-detail-hdr">
+    <span class="pp-icon ev-detail-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>
+    <span class="pp-badge ev-detail-type">Event</span>
+    ${ev.recurring ? `<span class="ev-detail-recurring-icon" role="img" aria-label="Recurring event" title="Recurring event"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg></span>` : ""}
+  </div><div class="pp-icon-row">
+    ${canMarkAttended ? `<button type="button" class="pp-visit-chip pp-icon-action ev-detail-attend-btn${attended ? " active" : ""}" data-state="${attended ? "yes" : ""}" data-event-attend-id="${escA(ev.id)}" title="${attended ? "Attended" : "Mark as attended"}" aria-label="${attended ? "Attended" : "Mark as attended"}" aria-pressed="${attended}"><svg class="pp-visit-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></button>` : ""}
+    <button type="button" class="pp-fav-btn ev-detail-save-btn${saved ? " active" : ""}" data-event-save-id="${escA(ev.id)}" title="${saved ? "Remove from saved" : "Save event"}" aria-label="${saved ? "Remove from saved" : "Save event"}" aria-pressed="${saved}">${_eventBookmarkSVG(saved)}</button>
+  </div>`;
+  _eventDetailToolbar.querySelector(".ev-detail-save-btn")?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    _toggleEventSaved(ev.id);
+  });
+  _eventDetailToolbar.querySelector(".ev-detail-attend-btn")?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    _toggleEventAttended(ev.id);
+  });
+
+  // Match the place window: the timeline control only appears for an event
+  // whose current occurrence is inside the one-hour verification window.
+  const iconRow = titleActions;
+  let eventTimelineBtn = null;
+  let eventTimelineCheckInFlight = false;
+  const mountEventTimelineAction = () => {
+    if (eventTimelineBtn || !iconRow?.isConnected || lat === null || lng === null) return;
+    eventTimelineBtn = document.createElement("button");
+    eventTimelineBtn.type = "button";
+    eventTimelineBtn.className = "pp-timeline-btn pp-timeline-pill ev-detail-timeline-btn";
+    eventTimelineBtn.setAttribute("aria-label", "Add to timeline");
+    eventTimelineBtn.title = "Add to timeline";
+    iconRow.prepend(eventTimelineBtn);
+    const renderEventTimelineState = (state) => {
+      const labels = { pending: "Checking location…", success: "Added", added: "Added to timeline", idle: "Add to timeline" };
+      const label = labels[state] || labels.idle;
+      eventTimelineBtn.setAttribute("aria-label", label);
+      eventTimelineBtn.title = label;
+      eventTimelineBtn.textContent = label;
+      eventTimelineBtn.disabled = state === "pending";
+      eventTimelineBtn.dataset.state = state;
+    };
+    const runEventTimelineCheck = async () => {
+      if (eventTimelineCheckInFlight || !eventTimelineBtn?.isConnected) return;
+      eventTimelineCheckInFlight = true;
+      renderEventTimelineState("pending");
+      try {
+        const result = await addVerifiedEventVisit({ ...ev, lat, lng }, { allowLocationRequest: false });
+        if (result.success) {
+          renderEventTimelineState("added");
+          showToast("Added to your timeline", "check", ev.title || "Event");
+        } else if (result.status === "already-added") {
+          renderEventTimelineState("added");
+          showToast("Already added to timeline", "info", "This occurrence is already recorded");
+        } else if (result.status === "signed-out") {
+          renderEventTimelineState("idle");
+          showToast("Sign in to add events", "info", "Open Menu to continue");
+          closeEventDetail();
+          requestAnimationFrame(() => import("./menu.js").then(({ openMenuSheet }) => openMenuSheet()).catch(() => {}));
+        } else if (result.status === "too-far") {
+          const distance = result.distanceMetres >= METRES_PER_KILOMETRE
+            ? `${(result.distanceMetres / METRES_PER_KILOMETRE).toFixed(1)} km`
+            : `${Math.round(result.distanceMetres)} m`;
+          eventTimelineBtn?.remove();
+          eventTimelineBtn = null;
+          showToast(`You’re about ${distance} away`, "info", "Move closer and try again");
+        } else if (result.status === "location-denied" || result.status === "location-off") {
+          renderEventTimelineState("idle");
+          showActionToast("Location is off", "loc", "Tap to turn on GPS", () => showCurrentLocation({ onFirstFix: () => { void runEventTimelineCheck(); } }));
+        } else if (result.status === "outside-window") {
+          eventTimelineBtn?.remove();
+          eventTimelineBtn = null;
+        } else {
+          renderEventTimelineState("idle");
+          showToast("Couldn’t add this event", "error", "Please try again");
+        }
+      } finally {
+        eventTimelineCheckInFlight = false;
+      }
+    };
+    eventTimelineBtn.addEventListener("click", (event) => { event.stopPropagation(); void runEventTimelineCheck(); });
+    renderEventTimelineState("idle");
+  };
+  void peekEventTimelineEligibility({ ...ev, lat, lng }).then((result) => {
+    if (result.status !== "outside-window" && result.status !== "too-far") mountEventTimelineAction();
+  }).catch(() => mountEventTimelineAction());
+  _eventDetailActions.innerHTML = "";
+  _eventDetailActions.hidden = false;
+  const edit = document.createElement("button");
+  edit.className = "pp-edit-btn ev-detail-edit";
+  edit.type = "button";
+  edit.title = "Edit event";
+  edit.setAttribute("aria-label", "Edit event");
+  edit.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>`;
+  edit.addEventListener("click", (event) => {
+    event.stopPropagation();
+    openEventOverlay(null, ev);
+  });
+  if (lat !== null && lng !== null) {
+    const directions = document.createElement("button");
+    directions.className = "pp-dir-btn ev-detail-directions";
+    directions.type = "button";
+    directions.setAttribute("aria-label", "Directions");
+    directions.title = "Directions";
+    directions.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4l6 6-6 6"/><path d="M4 20v-6a4 4 0 0 1 4-4h12"/></svg>`;
+    directions.addEventListener("click", () => {
+      resetDirectionsForNewRequest();
+      dir.dest = { lat, lng, name: directionsName };
+      document.getElementById("dir-to").value = directionsName;
+      placeDestMarker(lng, lat);
+      updateGoButton();
+      _eventDetailFromEvents = false;
+      closeEventDetail();
+      openDirPanel();
+    });
+    _eventDetailActions.appendChild(directions);
+  }
+  const share = document.createElement("button");
+  share.className = "pp-share-btn ev-detail-share";
+  share.type = "button";
+  share.title = "Share this event";
+  share.setAttribute("aria-label", "Share this event");
+  share.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>`;
+  share.addEventListener("click", (event) => {
+    event.stopPropagation();
+    track("event_shared", { event_id: String(ev.id) });
+    shareUrl(_buildEventShareUrl(ev), ev.title || "Event", `${ev.title || "Event"} – Manarah`);
+  });
+  _eventDetailActions.append(share, edit);
+  _eventDetailEl.hidden = false;
+  _eventDetailEl.classList.remove("shut");
+  placeSheetScrim.classList.remove("hide");
+  _eventDetailSnap.open();
+  _mountDetailLocationMap("event", locationPreview);
+  requestAnimationFrame(syncTitleActionAlignment);
+}
+
+const _eventDetailSnap = initSheetDrag(_eventDetailEl, closeEventDetail, { fixedFullScreen: true });
+_eventDetailCloseBtn?.addEventListener("click", closeEventDetail);
+
+let _recentPlacesRefreshFrame = 0;
+let _recentEventsRefreshFrame = 0;
+
+function _scheduleRecentlyViewedPlacesRefresh() {
+  if (_recentPlacesRefreshFrame) return;
+  _recentPlacesRefreshFrame = window.requestAnimationFrame(() => {
+    _recentPlacesRefreshFrame = 0;
+    _refreshRecentlyViewedPlacesSection();
+  });
+}
+
+function _scheduleRecentlyViewedEventsRefresh() {
+  if (_recentEventsRefreshFrame) return;
+  _recentEventsRefreshFrame = window.requestAnimationFrame(() => {
+    _recentEventsRefreshFrame = 0;
+    _refreshRecentlyViewedEventsSection();
+  });
+}
+
+window.addEventListener(EVT.RECENTLY_VIEWED_CHANGED, (event) => {
+  if (event.detail?.kind === "place") _scheduleRecentlyViewedPlacesRefresh();
+  if (event.detail?.kind === "event") _scheduleRecentlyViewedEventsRefresh();
+});
+
 _eventsPill.addEventListener("click", _openEventsNavigation);
 _eventsNavBtn?.addEventListener("click", () => {
-  setActiveTab("events-nav-btn");
   _openEventsNavigation();
 });
 
-/**
- * Opens the events overlay and scrolls to / highlights a specific event.
- * @param {string} evId - The event ID to highlight.
- */
 function _openEventsOverlayToEvent(evId) {
-  // Build the list while the sheet is still hidden. Rendering after opening
-  // animates the card's height and looks like a content reveal on phones;
-  // preparing first preserves the standard bottom-sheet entrance.
-  _renderEventsList({ animate: false });
-  _eventsOverlay.classList.remove("hide");
-  requestAnimationFrame(() => {
-    const card = _eventsList.querySelector(`.ev-overlay-card[data-ev-id="${CSS.escape(evId)}"]`);
-    if (!card) return;
-    card.scrollIntoView({ behavior: "smooth", block: "center" });
-    card.classList.add("ev-overlay-card--highlight");
-    setTimeout(() => card.classList.remove("ev-overlay-card--highlight"), 1800);
-  });
+  const ev = eventsData.find((item) => String(item.id) === String(evId));
+  if (ev) openEventDetail(ev);
 }
 
 document.getElementById("events-close").addEventListener("click", () => {
@@ -3841,7 +5695,7 @@ document.getElementById("events-close").addEventListener("click", () => {
 });
 
 document.getElementById("events-add-btn").addEventListener("click", () => {
-  _closeEventsNavigation();
+  _closeEventsNavigation({ leavePhonePage: isPhone() });
   openEventOverlay();
 });
 
@@ -3850,32 +5704,42 @@ _eventsOverlay.addEventListener("click", (e) => {
 });
 
 _eventsList.addEventListener("click", (e) => {
-  // Handle edit button click first
-  const editBtn = e.target.closest(".ev-overlay-edit-btn");
-  if (editBtn) {
+  const cityToggle = e.target.closest(".ev-city-toggle");
+  if (cityToggle) {
     e.stopPropagation();
-    const ev = eventsData.find((x) => x.id === editBtn.dataset.evId);
-    if (ev) {
-      _closeEventsNavigation();
-      openEventOverlay(null, ev);
+    const group = cityToggle.closest(".ev-city-group");
+    const city = group?.dataset.cityGroup;
+    const body = city ? _evFilteredList.querySelector(`[data-city-group-body="${CSS.escape(city)}"]`) : null;
+    if (!city || !body) return;
+    const collapsed = _evCollapsedCities.has(city);
+    const scrollTop = _eventsList.scrollTop;
+    if (collapsed) {
+      _evCollapsedCities.delete(city);
+      group.querySelector(".ev-city-hdr")?.classList.remove("is-collapsed");
+      body.classList.remove("shut");
+      cityToggle.setAttribute("aria-expanded", "true");
+    } else {
+      _evCollapsedCities.add(city);
+      group.querySelector(".ev-city-hdr")?.classList.add("is-collapsed");
+      body.classList.add("shut");
+      cityToggle.setAttribute("aria-expanded", "false");
     }
+    _eventsList.scrollTop = scrollTop;
+    requestAnimationFrame(() => { _eventsList.scrollTop = scrollTop; });
+    return;
+  }
+  const saveBtn = e.target.closest(".ev-overlay-save-btn");
+  if (saveBtn) {
+    e.stopPropagation();
+    _toggleEventSaved(saveBtn.dataset.evSaveId);
     return;
   }
   // Let link button clicks through to the <a> handler
   if (e.target.closest(".ev-overlay-link-btn")) return;
   const card = e.target.closest(".ev-overlay-card");
   if (!card) return;
-  const url = card.dataset.evUrl;
-  if (url) {
-    window.open(url, "_blank", "noopener,noreferrer");
-  } else {
-    const pid = card.dataset.placeId;
-    const place = placesData.find((p) => p.id === pid);
-    if (place) {
-      _closeEventsNavigation();
-      openPlaceSheet(place);
-    }
-  }
+  const ev = eventsData.find((item) => String(item.id) === String(card.dataset.evId));
+  if (ev) openEventDetail(ev, { fromEventsPage: true });
 });
 
 // ── Promos Button + Overlay ──────────────────────────────────────────────────
@@ -3999,7 +5863,10 @@ function _renderSponsorCarousel(filteredPlaces) {
     const card = e.target.closest(".sponsor-card");
     if (!card) return;
     const place = placesData.find(p => p.id === card.dataset.placeId);
-    if (place) { closePlacesSheet(); openPlaceSheet(place); }
+    if (place) {
+      if (!isPhone()) closePlacesSheet();
+      openPlaceSheet(place);
+    }
   });
 
   // Desktop: mouse wheel over carousel → scroll horizontally, not vertically
@@ -4484,6 +6351,7 @@ _setupEventPlaceCombo({
  */
 export function openEventOverlay(preselectedPlaceId, editEvent, presetLocation) {
   const overlay = document.getElementById("event-overlay");
+  if (isPhone() && overlay.classList.contains("hide")) pushPhoneWindowState("event");
   const form = document.getElementById("event-form");
   const heading = document.getElementById("ev-heading");
   const submitBtn = document.getElementById("ev-submit");
@@ -4804,12 +6672,7 @@ document.getElementById("places-list").addEventListener("click", (e) => {
   const evCard = e.target.closest(".pl-ev-body .pp-ev-card");
   if (evCard) {
     e.stopPropagation();
-    const url = evCard.dataset.evUrl;
-    if (url) {
-      window.open(url, "_blank", "noopener,noreferrer");
-    } else {
-      _openEventsOverlayToEvent(evCard.dataset.evId);
-    }
+    if (!e.target.closest("a")) _openEventsOverlayToEvent(evCard.dataset.evId);
     return;
   }
   if (e.target.closest(".pl-ev-body")) {
@@ -4832,6 +6695,7 @@ document.getElementById("places-list").addEventListener("click", (e) => {
   if (dirBtn) {
     e.stopPropagation();
     const { lat, lng, name } = dirBtn.dataset;
+    resetDirectionsForNewRequest();
     dir.dest = { lat: +lat, lng: +lng, name };
     document.getElementById("dir-to").value = name;
     placeDestMarker(+lng, +lat);
@@ -4880,9 +6744,13 @@ document.getElementById("places-list").addEventListener("click", (e) => {
   const placeId = li.dataset.placeId;
   const place = placesData.find((p) => String(p.id) === placeId);
   if (place) {
-    const savedScrollTop = document.getElementById("places-scroll").scrollTop;
-    closePlacesSheet();
-    openPlaceSheet(place, { fromListScrollTop: savedScrollTop });
+    if (isPhone()) {
+      openPlaceSheet(place);
+    } else {
+      const savedScrollTop = document.getElementById("places-scroll").scrollTop;
+      closePlacesSheet();
+      openPlaceSheet(place, { fromListScrollTop: savedScrollTop });
+    }
   }
 });
 
@@ -5957,10 +7825,14 @@ const _eventOverlay = document.getElementById("event-overlay");
 const _eventForm = document.getElementById("event-form");
 
 document.getElementById("event-close").addEventListener("click", () => {
+  clearPhoneWindowState();
   _eventOverlay.classList.add("hide");
 });
 _eventOverlay.addEventListener("click", (e) => {
-  if (e.target === e.currentTarget) _eventOverlay.classList.add("hide");
+  if (e.target === e.currentTarget) {
+    clearPhoneWindowState();
+    _eventOverlay.classList.add("hide");
+  }
 });
 
 // ── Location toggle: existing directory place vs geocoded vs custom location ─
@@ -6353,6 +8225,7 @@ _eventForm.addEventListener("submit", async (e) => {
       _eventForm.reset();
       _eventEditMode = false;
       _eventEditOriginal = null;
+      clearPhoneWindowState();
       _eventOverlay.classList.add("hide");
       const msg = isEditMode ? "Edit submitted" : "Event submitted";
       setTimeout(() => showToast(msg, "check", "It will appear after review."), 200);

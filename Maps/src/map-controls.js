@@ -1,10 +1,10 @@
 import { focusMapPoint, map } from "./map-init.js";
 import { HELSINKI } from "./config.js";
-import { isNative } from "./capacitor-bridge.js";
 import {
   esc,
   getVisitorGeo,
   showToast,
+  showActionToast,
   showLoadingToast,
   hideLoadingToast,
   requestLocation,
@@ -17,8 +17,11 @@ import {
   getCurrentLocationState,
   clearCurrentLocationState,
   clearLocationWatch,
+  getCurrentPosition,
+  hasGeolocation,
 } from "./utils.js";
-import { dir, placeOriginMarker, autoSetNearestMosque, updateGoButton, openDirPanel, reverseGeocode, startPick } from "./directions.js";
+import { dir, placeOriginMarker, autoSetNearestMosque, updateGoButton, openDirPanel, reverseGeocode, startPick, resetDirectionsForNewRequest } from "./directions.js";
+import { getPhonePage, isPhone, navigatePhonePage, syncPhoneNavPill } from "./phone-pages.js";
 import { track } from "./analytics.js";
 import { placesData, updateMarkerVisibility } from "./places.js";
 import { setTrafficDetailOverlay, refreshTrafficDetailOverlayLayers } from "./traffic-overlay.js";
@@ -28,10 +31,17 @@ import { EVT } from "./events.js";
 let locMarker = null;
 let locWatchId = null;
 let homeMarker = null;
+let _navigationCameraActive = false;
+
+/** Let live navigation own the camera while the shared GPS watch stays active. */
+export function setNavigationCameraActive(active) {
+  _navigationCameraActive = !!active;
+}
 
 // Cache geolocation permission state so we can skip the "Finding location" toast
 // when GPS is already known-denied. Resolves in one microtask (from browser cache).
 let _geoPermState = null;
+let _locationStartupNoticeDismissed = false;
 navigator.permissions?.query({ name: "geolocation" })
   .then((p) => {
     _geoPermState = p.state;
@@ -52,6 +62,21 @@ const CITY_START_VIEWS = Object.freeze({
   kauniainen: [24.7276, 60.2124],
   grankulla: [24.7276, 60.2124],
 });
+
+function _showLocationStartupNotice() {
+  if (_locationStartupNoticeDismissed || getCurrentLocationState().active) return;
+  showActionToast(
+    "Location is off",
+    "loc",
+    "Enable GPS for nearby places, city-aware suggestions, and accurate event locations.",
+    () => showCurrentLocation(),
+    {
+      persistent: true,
+      closeLabel: "Dismiss location notice",
+      onClose: () => { _locationStartupNoticeDismissed = true; },
+    },
+  );
+}
 
 export let currentTheme = "light";     // "light" | "dark" — the actually-applied visual theme
 export let themeMode = "auto";        // "light" | "dark" | "auto" — the user's selected Theme option
@@ -241,6 +266,7 @@ function openHomePopup() {
     if (dirBtn) {
       const pLng = +dirBtn.dataset.lng, pLat = +dirBtn.dataset.lat;
       const name = home.address || home.name || await reverseGeocode(pLat, pLng);
+      resetDirectionsForNewRequest();
       dir.origin = { lat: pLat, lng: pLng, name };
       document.getElementById("dir-from").value = name;
       placeOriginMarker(pLng, pLat);
@@ -317,10 +343,8 @@ function _normalizeCityKey(city) {
 /**
  * Centers the first map view on the visitor's Cloudflare IP city when known.
  *
- * Carrier networks often route mobile traffic through a different Finnish city,
- * so automatic startup centering is intentionally limited to the Helsinki metro
- * area. Other Finnish cities keep the admin-authored default map view instead
- * of surprising visitors with a far-away first camera.
+ * Uses the same coarse city metadata that powers the home page. Cloudflare's
+ * coordinates cover cities that are not in the local view lookup.
  * @param {{ instant?: boolean, canApply?: () => boolean }} [options={}] - Whether to jump instead of animate, plus an optional freshness guard.
  * @returns {Promise<boolean>} True when a recognized Finnish city was applied.
  */
@@ -329,7 +353,14 @@ export async function centerVisitorCityIfAvailable({ instant = false, canApply =
   if (geo?.country !== "FI") return false;
   if (canApply && !canApply()) return false;
 
-  const center = CITY_START_VIEWS[_normalizeCityKey(geo.city)];
+  const cityCenter = CITY_START_VIEWS[_normalizeCityKey(geo.city)];
+  const geoLat = Number(geo.lat);
+  const geoLng = Number(geo.lon);
+  const center = cityCenter || (
+    Number.isFinite(geoLat) && Number.isFinite(geoLng)
+      ? [geoLng, geoLat]
+      : null
+  );
   if (!center) return false;
 
   const view = {
@@ -348,8 +379,56 @@ export async function centerVisitorCityIfAvailable({ instant = false, canApply =
   return true;
 }
 
-export function showCurrentLocation({ onFirstFix } = {}) {
-  track("location_requested");
+/** Use an existing location grant once at startup without opening a prompt. */
+export async function primeGrantedLocation() {
+  if (getCurrentLocationState().active) return true;
+  if (!hasGeolocation() || !navigator.permissions?.query) return false;
+  try {
+    const permission = await navigator.permissions.query({ name: "geolocation" });
+    _geoPermState = permission.state;
+    if (permission.state !== "granted") return false;
+    const position = await new Promise((resolve, reject) => getCurrentPosition(resolve, reject, { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 }));
+    const { latitude: lat, longitude: lng, accuracy } = position.coords;
+    setCurrentLocationState({ lat, lng, accuracy, active: true, speed: position.coords.speed, heading: position.coords.heading, timestamp: position.timestamp });
+    return true;
+  } catch { return false; }
+}
+
+/** Prime location for the map without opening a permission prompt on launch. */
+export async function primeLocationAtStartup() {
+  if (getCurrentLocationState().active || new URL(window.location.href).searchParams.has("sim")) return true;
+  const active = await primeGrantedLocation();
+  if (active) {
+    // The silent startup fix feeds Home immediately; keep the phone's GPS
+    // state live as well so it matches the locate control's "on" state.
+    if (isPhone() && locWatchId === null) {
+      const startTracking = () => {
+        if (locWatchId === null) showCurrentLocation({ zoomOnFirstFix: false, silent: true });
+      };
+      if (map.loaded()) startTracking();
+      else map.once("load", startTracking);
+    }
+    return true;
+  }
+
+  if (!hasGeolocation()) {
+    _showLocationStartupNotice();
+    return false;
+  }
+
+  if (_geoPermState === "denied" || _geoPermState === "granted") _showLocationStartupNotice();
+  return false;
+}
+
+function _isPlaceOrEventWindowOpen() {
+  return ["place-sheet", "event-detail-sheet"].some((id) => {
+    const sheet = document.getElementById(id);
+    return !!sheet && !sheet.classList.contains("shut");
+  });
+}
+
+export function showCurrentLocation({ onFirstFix, zoomOnFirstFix = true, silent = false } = {}) {
+  if (!silent) track("location_requested");
   const locBtn = document.getElementById("locate-btn");
 
   // ── Already tracking ──
@@ -357,6 +436,7 @@ export function showCurrentLocation({ onFirstFix } = {}) {
     const loc = getCurrentLocationState();
     // If we have a fix AND the user's position is off-screen, re-center instead of toggling off
     if (loc.active && loc.lat !== null) {
+      if (_isPlaceOrEventWindowOpen()) return;
       const bounds = map.getBounds();
       if (!bounds.contains([loc.lng, loc.lat])) {
         focusMapPoint([loc.lng, loc.lat], { method: "flyTo", zoom: Math.max(map.getZoom(), 15), duration: 800 });
@@ -378,30 +458,27 @@ export function showCurrentLocation({ onFirstFix } = {}) {
 
   // iOS 13+ requires DeviceOrientation permission from a user gesture.
   // This click handler IS a user gesture, so request it here before async work.
-  _requestOrientationPermission();
+  if (!silent) _requestOrientationPermission();
 
   // If the browser has already confirmed geolocation is denied, skip the
   // loading toast and bail immediately \u2014 no need to wait for the async error.
   if (_geoPermState === "denied") {
     locBtn.classList.remove("tracking");
     setLocateIcon(false);
-    // The permission pre-check bails before requestLocation()'s native branch
-    // runs, so this pre-check must pick its own device-aware copy: in the
-    // WebView the knob lives in OS phone settings, not browser settings.
-    showToast("Location is off", "loc", isNative() ? "Enable location in phone settings" : "Enable it in browser settings");
+    showToast("Location is off", "loc", "Enable it in browser settings");
     return;
   }
 
   locBtn.classList.add("tracking");
   setLocateIcon(true);
-  showLoadingToast("Finding your location\u2026");
+  if (!silent) showLoadingToast("Finding your location\u2026");
   let firstFix = true;
 
   function onPosition(pos) {
     if (firstFix) track("location_granted");
     const { latitude: lat, longitude: lng, accuracy } = pos.coords;
-    setCurrentLocationState({ lat, lng, accuracy, active: true });
-    if (firstFix) hideLoadingToast();
+    setCurrentLocationState({ lat, lng, accuracy, active: true, speed: pos.coords.speed, heading: pos.coords.heading, timestamp: pos.timestamp });
+    if (firstFix && !silent) hideLoadingToast();
     if (!locMarker) {
       const el = document.createElement("div");
       el.className = "loc-marker";
@@ -414,17 +491,18 @@ export function showCurrentLocation({ onFirstFix } = {}) {
       _lerpLocMarkerTo(lng, lat);
     }
     _updateGpsHeading(lat, lng);
-    const isNavMode = document.body.classList.contains("nav-mode");
     if (firstFix) {
-      // Navigation mode owns the camera and applies its own HUD offset.
-      if (!isNavMode) {
-        focusMapPoint([lng, lat], { method: "flyTo", zoom: Math.max(map.getZoom(), 15), duration: 800 });
+      if (!_navigationCameraActive && !_isPlaceOrEventWindowOpen() && !document.body.classList.contains("route-preview-active")) {
+        if (zoomOnFirstFix) {
+          focusMapPoint([lng, lat], { method: "flyTo", zoom: Math.max(map.getZoom(), 15), duration: 800 });
+        } else {
+          focusMapPoint([lng, lat], { duration: 800 });
+        }
       }
       firstFix = false;
         try { onFirstFix?.({ lat, lng, accuracy }); } catch { /* optional consumer callback */ }
-    } else if (dir.routeLayers.length > 0 && !isNavMode) {
-      // Regular route preview follows the user only when turn-by-turn nav
-      // is not active. Navigation mode handles its own camera behavior.
+    } else if (dir.routeLayers.length > 0 && !document.body.classList.contains("route-preview-active") && !_navigationCameraActive && !_isPlaceOrEventWindowOpen()) {
+      // Route preview follows the user while the directions result is visible.
       focusMapPoint([lng, lat], { duration: 600 });
     }
   }
@@ -435,14 +513,20 @@ export function showCurrentLocation({ onFirstFix } = {}) {
     onWatch(id) { locWatchId = id; },
   }).catch((e) => {
     if (e?.denied) track("location_denied");
-    hideLoadingToast();
+    if (!silent) hideLoadingToast();
     clearCurrentLocationState();
     showToast("Location is off", "loc", e.message);
     locBtn.classList.remove("tracking");
     setLocateIcon(false);
     locWatchId = null;
-    focusMapPoint(HELSINKI, { method: "flyTo", zoom: 12.2, duration: 600 });
+    if (!_isPlaceOrEventWindowOpen()) focusMapPoint(HELSINKI, { method: "flyTo", zoom: 12.2, duration: 600 });
   });
+}
+
+/** Start the shared GPS watch without toggling it off when it is already live. */
+export function ensureLocationTracking(options = {}) {
+  if (locWatchId === null) showCurrentLocation(options);
+  return locWatchId !== null;
 }
 
 /* ── Heading (compass direction) ──────────────────────────────────────────── */
@@ -628,11 +712,40 @@ function _cancelLocLerp() {
   _locLerpPos = null;
 }
 
+function _applyNavigationVisualLocation(event) {
+  if (!_navigationCameraActive || !locMarker) return;
+  const location = event.detail?.location;
+  if (!Number.isFinite(Number(location?.lat)) || !Number.isFinite(Number(location?.lng))) return;
+  _cancelLocLerp();
+  locMarker.setLngLat([Number(location.lng), Number(location.lat)]);
+  _locLerpPos = { lng: Number(location.lng), lat: Number(location.lat) };
+}
+
+window.addEventListener("hf:navigation-visual-location-updated", _applyNavigationVisualLocation);
+
 export function setActiveTab(id) {
-  document.querySelectorAll("#tab-bar .tab").forEach((t) => t.classList.remove("active-tab"));
+  if (isPhone() && document.body.classList.contains("phone-app-pages")) {
+    id = {
+      home: "home-btn",
+      map: "dir-btn",
+      places: "places-btn",
+      events: "events-nav-btn",
+      profile: "menu-pill",
+      menu: "menu-pill",
+      timeline: "menu-pill",
+    }[getPhonePage()] || id;
+  }
+  document.querySelectorAll("#tab-bar .tab").forEach((t) => {
+    t.classList.remove("active-tab");
+    t.removeAttribute("aria-current");
+  });
   if (id) {
     const t = document.getElementById(id);
-    if (t) t.classList.add("active-tab");
+    if (t) {
+      t.classList.add("active-tab");
+      t.setAttribute("aria-current", "page");
+      syncPhoneNavPill(t);
+    }
   }
 }
 
@@ -647,7 +760,7 @@ window.addEventListener("hf:home-updated", () => {
 function updateUrlHash() {
   const { lat, lng } = map.getCenter();
   const z = map.getZoom().toFixed(1);
-  history.replaceState(null, "", `#${z}/${lat.toFixed(4)}/${lng.toFixed(4)}`);
+  history.replaceState(history.state, "", `#${z}/${lat.toFixed(4)}/${lng.toFixed(4)}`);
 }
 
 // ── 3D building helpers ────────────────────────────────────────────
@@ -1014,6 +1127,22 @@ export function toggleHybridSatellite() {
   if (next === "hybrid") track("hybrid_enabled");
 }
 
+/** Selects one of the phone map's mutually exclusive base imagery modes. */
+export function setMapImageryMode(mode) {
+  if (mode === "general") {
+    if (isSatelliteActive) _setSatelliteMode("off");
+  } else if (mode === "satellite") {
+    if (!getAppSettings().satelliteEnabled) return;
+    if (!isSatelliteActive || isHybridSatelliteActive) _setSatelliteMode("satellite");
+  } else if (mode === "hybrid") {
+    if (!getAppSettings().hybridEnabled) return;
+    if (!isSatelliteActive || !isHybridSatelliteActive) _setSatelliteMode("hybrid");
+  } else {
+    return;
+  }
+  _syncStyleButtons();
+}
+
 function _setSatelliteMode(mode) {
   if (!origLabelPaint.label_road) _snapshotLabels();
   isSatelliteActive = mode !== "off";
@@ -1273,7 +1402,7 @@ function _snapshotLabels() {
 
 function _syncStyleButtons() {
   const settings = getAppSettings();
-  document.querySelectorAll(".style-opt").forEach((el) => {
+  document.querySelectorAll(".style-opt, .phone-map-layer-opt").forEach((el) => {
     const s = el.dataset.style;
     const disabled =
       (s === "satellite" && !settings.satelliteEnabled) ||
@@ -1283,6 +1412,8 @@ function _syncStyleButtons() {
     el.classList.toggle("disabled", disabled);
     if (s === "light" || s === "dark" || s === "auto") {
       el.classList.toggle("active", s === themeMode);
+    } else if (s === "general") {
+      el.classList.toggle("active", !isSatelliteActive);
     } else if (s === "satellite") {
       el.classList.toggle("active", isSatelliteActive && !isHybridSatelliteActive);
     } else if (s === "hybrid") {
@@ -1310,13 +1441,14 @@ export function refreshHeatmapSource() {
   if (src) src.setData(buildHeatmapGeoJSON());
 }
 
-document.querySelectorAll(".style-opt").forEach((btn) => {
+document.querySelectorAll(".style-opt, .phone-map-layer-opt").forEach((btn) => {
   btn.addEventListener("click", () => {
     const s = btn.dataset.style;
     try {
       if (s === "light" || s === "dark" || s === "auto") setTheme(s);
-      else if (s === "satellite") toggleSatellite();
-      else if (s === "hybrid") toggleHybridSatellite();
+      else if (s === "general") setMapImageryMode("general");
+      else if (s === "satellite") btn.classList.contains("phone-map-layer-opt") ? setMapImageryMode(s) : toggleSatellite();
+      else if (s === "hybrid") btn.classList.contains("phone-map-layer-opt") ? setMapImageryMode(s) : toggleHybridSatellite();
       else if (s === "heatmap") toggleHeatmap();
       else if (s?.startsWith("detail-")) setMapDetailMode(s.replace("detail-", ""));
       else if (s?.startsWith("markers-")) setMarkerVisualMode(s.replace("markers-", ""));
@@ -1331,41 +1463,77 @@ map.on("load", () => {
   _syncStyleButtons();
 });
 
-function _syncFullscreenButton() {
-  const button = document.getElementById("fullscreen-btn");
-  if (!button) return;
-  const active = Boolean(document.fullscreenElement);
-  button.setAttribute("aria-pressed", String(active));
-  button.setAttribute("aria-label", active ? "Exit full screen" : "Enter full screen");
-}
-
 function _initPhoneUtilityControls() {
-  const fullscreenButton = document.getElementById("fullscreen-btn");
-  const fullscreenAvailable = Boolean(document.fullscreenEnabled && document.documentElement.requestFullscreen);
-  document.body.classList.toggle("phone-fullscreen-unavailable", !fullscreenAvailable);
-  if (fullscreenAvailable) {
-    fullscreenButton?.classList.remove("hide");
-    fullscreenButton?.addEventListener("click", async () => {
-      try {
-        if (document.fullscreenElement) await document.exitFullscreen();
-        else await document.documentElement.requestFullscreen();
-      } catch {
-        showToast("Full screen unavailable", "info", "Your browser did not allow this request.");
-      }
-    });
-    document.addEventListener("fullscreenchange", _syncFullscreenButton);
-    _syncFullscreenButton();
-  }
+  const setPhonePopoverOpen = (button, popover, open) => {
+    if (!button || !popover) return;
+    window.clearTimeout(popover._phonePopoverCloseTimer);
+    if (popover._phonePopoverOpenFrame) window.cancelAnimationFrame(popover._phonePopoverOpenFrame);
+    button.setAttribute("aria-expanded", String(open));
+    if (open) {
+      popover.hidden = false;
+      popover._phonePopoverOpenFrame = window.requestAnimationFrame(() => {
+        popover._phonePopoverOpenFrame = 0;
+        popover.classList.add("is-open");
+      });
+      return;
+    }
+    popover.classList.remove("is-open");
+    popover._phonePopoverCloseTimer = window.setTimeout(() => {
+      popover.hidden = true;
+    }, 220);
+  };
+
+  const layersButton = document.getElementById("layers-btn");
+  const layersPopover = document.getElementById("phone-map-layers-popover");
+  layersButton?.classList.remove("hide");
+
+  const setLayersOpen = (open) => {
+    setPhonePopoverOpen(layersButton, layersPopover, open);
+  };
+  layersButton?.addEventListener("click", () => {
+    setLayersOpen(layersPopover?.hidden !== false);
+  });
+  document.addEventListener("click", (event) => {
+    if (layersPopover?.hidden !== false) return;
+    if (!event.target.closest("#phone-map-layers-popover, #layers-btn")) setLayersOpen(false);
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") setLayersOpen(false);
+  });
+  window.addEventListener(EVT.PHONE_PAGE_CHANGED, () => setLayersOpen(false));
 
   document.getElementById("contribute-place-btn")?.addEventListener("click", () => {
     window.dispatchEvent(new CustomEvent(EVT.ADD_PLACE_REQUESTED));
   });
+
+  const attributionButton = document.getElementById("map-attribution-btn");
+  const attributionPopover = document.getElementById("map-attribution-popover");
+  const attributionClose = document.getElementById("map-attribution-close");
+  const setAttributionOpen = (open) => {
+    setPhonePopoverOpen(attributionButton, attributionPopover, open);
+  };
+  attributionButton?.addEventListener("click", () => {
+    setAttributionOpen(attributionPopover?.hidden !== false);
+  });
+  attributionClose?.addEventListener("click", () => setAttributionOpen(false));
+  document.addEventListener("click", (event) => {
+    if (attributionPopover?.hidden !== false) return;
+    if (!event.target.closest("#map-attribution-popover, #map-attribution-btn")) setAttributionOpen(false);
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") setAttributionOpen(false);
+  });
+  window.addEventListener(EVT.PHONE_PAGE_CHANGED, () => setAttributionOpen(false));
 }
 
 _initPhoneUtilityControls();
 
 // Home / zoom / locate buttons
 document.getElementById("home-btn").addEventListener("click", () => {
+  if (isPhone()) {
+    navigatePhonePage("home");
+    return;
+  }
   if (isSatelliteActive) _setSatelliteMode("off");
   if (isHeatmapActive) toggleHeatmap();
   if (mapDetailMode !== "standard") setMapDetailMode("standard");
@@ -1378,10 +1546,17 @@ document.getElementById("home-btn").addEventListener("click", () => {
 document.getElementById("zoomin-btn").addEventListener("click", () => map.zoomIn({ duration: 300 }));
 document.getElementById("zoomout-btn").addEventListener("click", () => map.zoomOut({ duration: 300 }));
 document.getElementById("locate-btn").addEventListener("click", showCurrentLocation);
+function _ensureMapLocationTracking() {
+  if (getPhonePage() !== "map") return;
+  const location = getCurrentLocationState();
+  if (location.active && location.source !== "sim" && locWatchId === null) showCurrentLocation({ zoomOnFirstFix: false });
+}
+window.addEventListener("hf:phone-map-visible", _ensureMapLocationTracking);
+window.addEventListener("hf:current-location-updated", _ensureMapLocationTracking);
 
 map.on("moveend", updateUrlHash);
 
-map.on("zoomend", () => setActiveTab(null));
+map.on("zoomend", () => setActiveTab(isPhone() && getPhonePage() === "map" ? "dir-btn" : null));
 
 map.on("pitchend", () => {
   if (is3DActive) disable3D();

@@ -2,10 +2,11 @@ import { focusMapPoint, map } from "./map-init.js";
 import { typeIcon } from "./icons.js";
 import { esc, copyToClipboard, showToast, shareUrl, encodeCompactPin, getSavedPins, removeSavedPin, isPinSaved, toggleSavedPin, pinId, fadeAndRemovePopup, fadeAndRemoveMarker, setHomeLocation, hasHomeLocation, isSavedDataCloudScoped } from "./utils.js";
 import { NOMINATIM_VB, DT_API_KEY, DIGITRANSIT_GEO_URL, isInsideFinland } from "./config.js";
-import { dir, placeOriginMarker, autoSetNearestMosque, updateGoButton, openDirPanel, reverseGeocode, startPick } from "./directions.js";
+import { dir, placeOriginMarker, autoSetNearestMosque, updateGoButton, openDirPanel, reverseGeocode, startPick, resetDirectionsForNewRequest } from "./directions.js";
 import { placesData, openPlaceSheet, activeSponsor, openEventOverlay } from "./places.js";
 import { getExpandedSearchTerms } from "./app-settings.js";
 import { track } from "./analytics.js";
+import { getPhonePage, isPhone } from "./phone-pages.js";
 
 // ─── Saved custom pins: storage lives in utils.js, re-exported for back-compat
 export { getSavedPins, removeSavedPin };
@@ -275,6 +276,7 @@ function _openPinPopup(lng, lat, kind, entry) {
     } else if (dirBtn) {
       const pLng = +dirBtn.dataset.lng, pLat = +dirBtn.dataset.lat;
       const name = resolvedAddr != null ? (resolvedAddr || `${pLat.toFixed(5)}, ${pLng.toFixed(5)}`) : await reverseGeocode(pLat, pLng);
+      resetDirectionsForNewRequest();
       dir.origin = { lat: pLat, lng: pLng, name };
       document.getElementById("dir-from").value = name;
       placeOriginMarker(pLng, pLat);
@@ -316,6 +318,17 @@ const clearBtn = document.getElementById("clear-input");
 const drop = document.getElementById("search-drop");
 const rList = document.getElementById("results-list");
 let debounce = null;
+let _phoneSearchScope = "directory";
+
+function _isPhoneDirectorySearch() {
+  return isPhone() && getPhonePage() === "map";
+}
+
+function _setPhoneSearchScope(scope) {
+  _phoneSearchScope = scope;
+  const card = document.getElementById("search-card");
+  if (card) card.dataset.phoneSearchScope = scope;
+}
 
 const _searchSkeletonHTML = Array.from({ length: 4 }, () =>
   '<li class="search-skel-item"><div class="skel-bone search-skel-icon"></div><div class="search-skel-body"><div class="skel-bone skel-line search-skel-name"></div><div class="skel-bone skel-line search-skel-addr"></div></div></li>'
@@ -323,6 +336,21 @@ const _searchSkeletonHTML = Array.from({ length: 4 }, () =>
 
 async function search(q) {
   q = q.trim();
+  if (_isPhoneDirectorySearch()) {
+    const scope = document.getElementById("search-card")?.dataset.phoneSearchScope || _phoneSearchScope;
+    if (scope === "directory") {
+      showResults(_localPlaceSearch(q), { scopeAction: true, scope: "directory" });
+      return;
+    }
+    if (!q) {
+      showResults([], { scopeAction: true, scope: "external" });
+      return;
+    }
+    const apiItems = await _nominatimSearch(q);
+    showResults(apiItems, { scopeAction: true, scope: "external" });
+    track("search_performed", { query_length: q.length, result_count: apiItems.length, mode: "osm" });
+    return;
+  }
   if (!q) { hideDrop(); return; }
 
   try {
@@ -392,22 +420,23 @@ async function _nominatimSearch(q) {
   } catch { return []; }
 }
 
-function showResults(items) {
+function showResults(items, { scopeAction = false, scope = "directory" } = {}) {
   // Only show results inside Finland
   items = items.filter(r => isInsideFinland(r.lat, r.lng));
-  if (!items.length) {
-    rList.innerHTML = '<li style="padding:16px;color:var(--text-3);font-size:var(--txt-sm)">No results found.</li>';
-    showDrop();
-    return;
-  }
-  const html = items
+  const resultHTML = items
     .map((r, i) => {
       const extra = r.local && r.id ? ' data-place-id="' + r.id + '"' : '';
       const badges = `${r.local ? '<span class="r-halal-badge" title="Community verified"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>' : ''}${r.sponsor ? '<span class="r-sponsor-label" title="Featured place"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 01-2.83 0L2 12V2h10l8.59 8.59a2 2 0 010 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg></span>' : ''}`;
       return `<li data-lat="${r.lat}" data-lng="${r.lng}"${extra}${r.local ? ' class="r-local"' : ''} style="--i:${i}"><span class="r-icon">${typeIcon(r.type, r.cls)}</span><div class="r-body"><div class="r-name">${esc(r.name)}</div><div class="r-meta"><span class="r-addr">${esc(r.addr)}</span>${badges}</div></div></li>`;
     })
     .join("");
-  rList.innerHTML = html;
+  const emptyHTML = items.length ? "" : `<li class="search-empty">${scopeAction ? (scope === "external" ? "No places found in the wider map." : "No saved places match that search.") : "No results found."}</li>`;
+  const actionHTML = scopeAction
+    ? scope === "directory"
+      ? '<li class="search-scope-action" data-search-scope="external"><span class="r-body"><span class="r-name">Search the wider map</span></span><span aria-hidden="true">›</span></li>'
+      : '<li class="search-scope-action" data-search-scope="directory"><span class="r-body"><span class="r-name">Search directory places</span><span class="r-addr">Browse places saved in Manarah</span></span><span aria-hidden="true">›</span></li>'
+    : "";
+  rList.innerHTML = emptyHTML + resultHTML + actionHTML;
   showDrop();
 }
 
@@ -433,7 +462,15 @@ clearBtn.addEventListener("click", () => {
 
 rList.addEventListener("click", (e) => {
   const li = e.target.closest("li");
-  if (!li || !li.dataset.lat) return;
+  if (!li) return;
+  if (li.dataset.searchScope) {
+    e.preventDefault();
+    e.stopPropagation();
+    _setPhoneSearchScope(li.dataset.searchScope);
+    search(inp.value);
+    return;
+  }
+  if (!li.dataset.lat) return;
   const lat = +li.dataset.lat, lng = +li.dataset.lng;
   collapseSearch();
   inp.blur();
@@ -451,7 +488,11 @@ document.getElementById("search-pill").addEventListener("click", (e) => {
   e.stopPropagation();
   if (searchCard.classList.contains("collapsed")) {
     searchCard.classList.remove("collapsed");
-    setTimeout(() => inp.focus(), 60);
+    _setPhoneSearchScope("directory");
+    setTimeout(() => {
+      inp.focus();
+      if (_isPhoneDirectorySearch()) showResults(_localPlaceSearch(""), { scopeAction: true, scope: "directory" });
+    }, 60);
   } else {
     collapseSearch();
   }
@@ -459,6 +500,7 @@ document.getElementById("search-pill").addEventListener("click", (e) => {
 
 function collapseSearch() {
   hideDrop();
+  _setPhoneSearchScope("directory");
   searchCard.classList.add("collapsed");
   inp.value = "";
   clearBtn.classList.add("hide");

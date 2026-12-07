@@ -41,9 +41,11 @@ test.describe("Core DOM Structure", () => {
   });
 
   test("each tab contains an SVG icon and label text", async ({ page }) => {
+    const phone = await page.evaluate(() => window.innerWidth <= 768);
     for (const id of ["home-btn", "dir-btn", "places-btn", "events-nav-btn", "menu-pill"]) {
-      await expect(page.locator(`#${id} svg`)).toBeVisible();
-      await expect(page.locator(`#${id} .tab-label`)).toBeVisible();
+      await expect(page.locator(`#${id} svg:visible`)).toHaveCount(1);
+      if (phone) await expect(page.locator(`#${id} .tab-label`)).toBeAttached();
+      else await expect(page.locator(`#${id} .tab-label`)).toBeVisible();
     }
   });
 
@@ -70,6 +72,11 @@ test.describe("Core DOM Structure", () => {
 
   // ─── Zoom Controls ─────────────────────────────────────────────────────────
   test("zoom pill with buttons exists", async ({ page }) => {
+    const phone = await page.evaluate(() => window.innerWidth <= 768);
+    if (phone) {
+      await expect(page.locator("#zoom-pill")).toBeHidden();
+      return;
+    }
     await expect(page.locator("#zoom-pill")).toBeVisible();
     await expect(page.locator("#zoomin-btn")).toBeVisible();
     await expect(page.locator("#zoomout-btn")).toBeVisible();

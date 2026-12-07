@@ -11,11 +11,14 @@
  * ?action=places  → [...] places array
  * ?action=tags    → {...} tags object
  * ?action=events  → [...] events array
+ * ?action=suggestions&city=... → { city, placeIds: [...] } ranked from PostHog
  */
 import { allowedOrigin, json } from "../_shared.js";
 import { buildLabelToIdMap, normaliseAddress, normaliseTags, isSponsorActiveForDate, extractCityFromAddress } from "../_gas-compat.js";
 import { parseGoogleReviewsField } from "../_google-maps.js";
 import { getPlaceIdsWithReviewImages } from "../_review-images.js";
+import { getPlaceIdsWithPhotos } from "../_place-photos.js";
+import { googleMapsLink, googleMapsLinkForPlace, isValidGooglePreviewUrl, resolveGooglePreviewImage } from "../_google-preview.js";
 
 const SPONSOR_TIERS = ["basic", "featured", "spotlight"];
 
@@ -98,12 +101,46 @@ async function _getMapsLinkMap(db) {
   return links;
 }
 
+export function _googlePreviewImage(value) {
+  return isValidGooglePreviewUrl(value) ? String(value) : "";
+}
+
+async function getPlacePreviewImages(links, db, bucket) {
+  const linksToFetch = (Array.isArray(links) ? links : []).slice(0, 6);
+  const previews = [];
+  for (let i = 0; i < linksToFetch.length; i += 2) {
+    previews.push(...await Promise.all(linksToFetch.slice(i, i + 2).map(async (link) => {
+      const id = String(link?.id || "");
+      if (!/^[a-z0-9]{6}$/i.test(id)) return null;
+      const mapsUrl = googleMapsLink(link?.url) || await googleMapsLinkForPlace(db, id);
+      const image = await resolveGooglePreviewImage(db, id, mapsUrl, bucket);
+      if (image?.ok) return [id, `/api/place-preview?id=${encodeURIComponent(id)}`];
+      // A missing link preview still has a banner when the weekly gallery job
+      // has stored photos. The link preview replaces that fallback once it exists.
+      if (!bucket?.list) return [id, ""];
+      const listed = await bucket.list({ prefix: `place-gallery/${id.toLowerCase()}/` });
+      const fallback = (listed.objects || [])
+        .map((object) => object.key.split("/").pop() || "")
+        .filter((name) => /^(?:[1-9]|10)\.(?:jpe?g|png|webp)$/i.test(name))
+        .sort((left, right) => Number.parseInt(left, 10) - Number.parseInt(right, 10))[0];
+      return [id, fallback
+        ? `/api/place-gallery?id=${encodeURIComponent(id)}&file=${encodeURIComponent(fallback.toLowerCase())}`
+        : ""];
+    })));
+  }
+  return Object.fromEntries(previews.filter(Boolean));
+}
+
 // Code.gs:608 getPlacesJSON
 async function getPlaces(db) {
   const labelToId = await buildLabelToIdMap(db);
   const promoMap = await getPromoMap(db);
   const mapsLinkMap = await _getMapsLinkMap(db);
-  const placesWithImages = await getPlaceIdsWithReviewImages(db);
+  const [reviewImagePlaces, standalonePhotoPlaces] = await Promise.all([
+    getPlaceIdsWithReviewImages(db),
+    getPlaceIdsWithPhotos(db),
+  ]);
+  const placesWithImages = new Set([...reviewImagePlaces, ...standalonePhotoPlaces]);
   const { results } = await db.prepare(
     `SELECT p.*,
        (SELECT np.timestamp
@@ -178,6 +215,31 @@ async function getPlaces(db) {
     places.push(place);
   }
   return places;
+}
+
+async function getSuggestedPlaceIds(db, env, city) {
+  if (!env.POSTHOG_API_KEY || !env.POSTHOG_PROJECT_ID) return [];
+  // shortcut: use a 90-day popularity window, switch to a stored all-time aggregate if query volume grows.
+  const query = `SELECT properties.place_id AS place_id, count() AS views FROM events WHERE timestamp >= now() - INTERVAL 90 DAY AND event = 'place_opened' AND properties.place_id IS NOT NULL GROUP BY place_id ORDER BY views DESC LIMIT 500`;
+  try {
+    const response = await fetch(`${String(env.POSTHOG_API_HOST || "https://eu.posthog.com").replace(/\/$/, "")}/api/projects/${encodeURIComponent(env.POSTHOG_PROJECT_ID)}/query/`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${env.POSTHOG_API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ query: { kind: "HogQLQuery", query } }),
+    });
+    const rows = (await response.json().catch(() => ({}))).results;
+    if (!response.ok || !Array.isArray(rows)) return [];
+    const places = await getPlaces(db);
+    const byId = new Map(places.map((place) => [String(place.id), place]));
+    const cityKey = String(city || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+    const popularIds = rows.map(([placeId]) => String(placeId)).filter((placeId) => byId.has(placeId));
+    const local = cityKey
+      ? popularIds.filter((placeId) => String(byId.get(placeId).city || extractCityFromAddress(byId.get(placeId).address)).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim() === cityKey)
+      : [];
+    return [...local, ...popularIds.filter((placeId) => !local.includes(placeId))];
+  } catch {
+    return [];
+  }
 }
 
 // Code.gs:715 getTagsJSON
@@ -295,6 +357,7 @@ export async function onRequestGet(context) {
     "Content-Type": "application/json",
     "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=300",
     "Access-Control-Allow-Origin": allowedOrigin(request),
+    Vary: "Origin",
   };
 
   if (!env.DB) return json({ error: "Service temporarily unavailable" }, 500, headers);
@@ -302,6 +365,13 @@ export async function onRequestGet(context) {
   const action = new URL(request.url).searchParams.get("action") || "all";
 
   try {
+    if (action === "suggestions") {
+      const city = new URL(request.url).searchParams.get("city")?.slice(0, 100) || "";
+      return json({ city, placeIds: await getSuggestedPlaceIds(env.DB, env, city) }, 200, {
+        ...headers,
+        "Cache-Control": "public, s-maxage=900, stale-while-revalidate=300",
+      });
+    }
     if (action === "places") return json(await getPlaces(env.DB), 200, headers);
     if (action === "tags") return json(await getTags(env.DB), 200, headers);
     if (action === "events") return json(await getEvents(env.DB), 200, headers);
@@ -315,12 +385,33 @@ export async function onRequestGet(context) {
   }
 }
 
+export async function onRequestPost(context) {
+  const { env, request } = context;
+  const headers = {
+    "Content-Type": "application/json",
+    "Cache-Control": "no-store",
+    "Access-Control-Allow-Origin": allowedOrigin(request),
+    Vary: "Origin",
+  };
+  if (new URL(request.url).searchParams.get("action") !== "previews") return json({ error: "Invalid action" }, 400, headers);
+  if (Number(request.headers.get("content-length") || 0) > 16_384) return json({ error: "Too many preview links" }, 413, headers);
+  try {
+    const raw = await request.text();
+    if (raw.length > 16_384) return json({ error: "Too many preview links" }, 413, headers);
+    const body = JSON.parse(raw);
+    return json({ previews: await getPlacePreviewImages(body.links, env?.DB, env?.MEDIA) }, 200, headers);
+  } catch {
+    return json({ error: "Preview links could not be loaded" }, 400, headers);
+  }
+}
+
 export async function onRequestOptions(context) {
   return new Response(null, {
     status: 204,
     headers: {
       "Access-Control-Allow-Origin": allowedOrigin(context.request),
-      "Access-Control-Allow-Methods": "GET, OPTIONS",
+      Vary: "Origin",
+      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type",
       "Access-Control-Max-Age": "86400",
     },

@@ -55,6 +55,8 @@ import { initSheetDrag, esc, escA, isReduceMotionActive, setReduceMotionOverride
 import { EVT } from "./events.js";
 import { setActiveTab } from "./map-controls.js";
 import { loadProfileContent } from "./profile.js";
+import { isLocalDemoProfileEnabled, LOCAL_DEMO_ACCOUNT } from "./local-demo.js";
+import { getPhonePage, goBackPhonePage, isPhone, navigatePhonePage } from "./phone-pages.js";
 import { EMAIL_SIGNIN_BTN_HTML, GOOGLE_SIGNIN_BTN_HTML, MICROSOFT_SIGNIN_BTN_HTML, FACEBOOK_SIGNIN_BTN_HTML, APPLE_SIGNIN_BTN_HTML, EMAIL_PASSWORD_SIGNIN_BTN_HTML, EYE_SHOW_ICON_SVG, EYE_HIDE_ICON_SVG, BACK_CHEVRON_ICON_SVG } from "./icons.js";
 
 const menuSheet = document.getElementById("menu-sheet");
@@ -107,6 +109,10 @@ let _prayerMod = null; // lazily-loaded src/prayer.js module namespace (Preferen
  *   transition just started); false if it was already open.
  */
 export function openMenuSheet() {
+  if (isPhone()) {
+    navigatePhonePage("menu");
+    return true;
+  }
   menuSheet.style.zIndex = "14";
   profileSheet.style.zIndex = "";
   const wasShut = menuSheet.classList.contains("shut");
@@ -124,6 +130,15 @@ export function openMenuSheet() {
  *   already shut.
  */
 export function closeMenuSheet({ keepContext = false } = {}) {
+  if (isPhone()) {
+    if (!keepContext && getPhonePage() === "menu") {
+      navigatePhonePage("profile", { replace: true });
+      return true;
+    }
+    menuSheet.classList.add("shut");
+    menuSheet.hidden = true;
+    return true;
+  }
   _sheetSwapToken += 1;
   const wasOpen = !menuSheet.classList.contains("shut");
   if (!keepContext && !profileSheet.classList.contains("shut")) closeProfileSheet({ keepContext: true });
@@ -145,12 +160,29 @@ const menuSnap = initSheetDrag(menuSheet, closeMenuSheet);
 const profileSnap = initSheetDrag(profileSheet, closeProfileSheet);
 
 document.getElementById("menu-pill").addEventListener("click", () => {
+  if (isPhone()) {
+    navigatePhonePage("profile");
+    return;
+  }
   if (!profileSheet.classList.contains("shut")) closeProfileSheet();
   else if (menuSheet.classList.contains("shut")) openMenuSheet();
   else closeMenuSheet();
 });
-sheetCloseBtn.addEventListener("click", () => closeMenuSheet());
+sheetCloseBtn.addEventListener("click", (event) => {
+  event.preventDefault();
+  event.stopPropagation();
+  if (!isPhone()) {
+    closeMenuSheet();
+    return;
+  }
+  if (getPhonePage() === "menu") {
+    closeMenuSheet();
+    return;
+  }
+  goBackPhonePage();
+});
 profileCloseBtn.addEventListener("click", () => {
+  if (isPhone()) { goBackPhonePage(); return; }
   if (profileCloseBtn.classList.contains("mp-sheet-close--back")) _goToMenuSheet();
   else closeProfileSheet();
 });
@@ -162,6 +194,10 @@ function _setProfileHeader(fromMenu) {
 }
 
 export function openProfileSheet({ fromMenu = true, aboveTimeline = false } = {}) {
+  if (isPhone()) {
+    navigatePhonePage("profile");
+    return true;
+  }
   menuSheet.style.zIndex = "";
   profileSheet.style.zIndex = aboveTimeline ? "calc(var(--z-overlay) + 1)" : "14";
   if (profileSheet._hideTimeout) { clearTimeout(profileSheet._hideTimeout); profileSheet._hideTimeout = null; }
@@ -172,6 +208,15 @@ export function openProfileSheet({ fromMenu = true, aboveTimeline = false } = {}
 }
 
 export function closeProfileSheet({ keepContext = false } = {}) {
+  if (isPhone()) {
+    if (!keepContext && getPhonePage() === "profile") {
+      goBackPhonePage();
+      return true;
+    }
+    profileSheet.classList.add("shut");
+    profileSheet.hidden = true;
+    return true;
+  }
   _sheetSwapToken += 1;
   const wasOpen = !profileSheet.classList.contains("shut");
   if (!keepContext && !menuSheet.classList.contains("shut")) closeMenuSheet({ keepContext: true });
@@ -421,6 +466,7 @@ export async function initMenuAccount() {
     import("./account-sync.js"),
   ]);
   _auth = auth;
+  const useLocalDemoProfile = isLocalDemoProfileEnabled();
 
   // initAccountSync() registers its EVT.AUTH_CHANGED listener BEFORE
   // initAuth() runs, not after. initAuth() can synchronously complete (and
@@ -433,10 +479,13 @@ export async function initMenuAccount() {
   // initMenuAccount() — and thus this registration — has long since finished
   // running on page load). Found via the mocked-SDK harness in
   // tests/14-auth-account.spec.js, not caught by code review alone.
-  initAccountSync();
-  const magicLinkResult = await _auth.initAuth();
+  let magicLinkResult = { completed: false };
+  if (!useLocalDemoProfile) {
+    initAccountSync();
+    magicLinkResult = await _auth.initAuth();
+  }
 
-  _account = _auth.getCachedAccount();
+  _account = useLocalDemoProfile ? LOCAL_DEMO_ACCOUNT : _auth.getCachedAccount();
   _renderAccountSection();
   // initMenuAccount()'s own async work (the dynamic imports + initAuth()
   // above) can easily still be in flight the very first time a user opens
@@ -462,7 +511,7 @@ export async function initMenuAccount() {
     showLinkedProviderToast(magicLinkResult.linkedProvider);
   }
 
-  window.addEventListener(EVT.AUTH_CHANGED, (e) => {
+  if (!useLocalDemoProfile) window.addEventListener(EVT.AUTH_CHANGED, (e) => {
     _account = e.detail?.account || null;
     _renderAccountSection();
     // Signing in/out changes the Account section's own height (sign-in
@@ -475,8 +524,13 @@ export async function initMenuAccount() {
     // show — mirrors this sheet's pre-merge behavior (src/profile.js used to
     // close itself here), just centralized where the merged sheet's
     // lifecycle actually lives now.
-    if (!_account && !profileSheet.classList.contains("shut")) closeProfileSheet();
+    if (!_account && !profileSheet.classList.contains("shut") && !isPhone()) closeProfileSheet();
+    if (_account && isPhone() && getPhonePage() === "profile") void loadProfileContent();
   });
+  window.addEventListener(EVT.PHONE_PAGE_CHANGED, (event) => {
+    if (event.detail?.page === "profile" && _account) void loadProfileContent();
+  });
+  if (getPhonePage() === "profile" && _account) void loadProfileContent();
   window.addEventListener(EVT.SAVED_SYNCED, () => {
     // Cross-device sync doesn't change the Account section's own content,
     // but re-rendering is cheap and keeps this future-proof if it ever does.
@@ -535,7 +589,7 @@ function _renderProfileTab(account) {
   if (!account) {
     image.removeAttribute("src");
     icon.hidden = false;
-    button.setAttribute("aria-label", "Profile and menu");
+    button.setAttribute("aria-label", isPhone() ? "Profile" : "Profile and menu");
     return;
   }
 
@@ -544,7 +598,7 @@ function _renderProfileTab(account) {
   initial.textContent = fallbackInitial;
   initial.hidden = false;
   icon.hidden = true;
-  button.setAttribute("aria-label", `Profile and menu, ${identity}`);
+  button.setAttribute("aria-label", isPhone() ? `Profile, ${identity}` : `Profile and menu, ${identity}`);
 
   if (!account.photoURL) {
     image.removeAttribute("src");
@@ -714,7 +768,7 @@ function _buildSignedOutHTML() {
   // the "Temporarily hidden (2026-08-02)" CSS comment); this new one is what
   // actually renders in that row right now (its own .btn-password class is
   // NOT caught by that hide rule — see styles.css). One button handles both
-  // first-time signup and returning sign-in via an explicit mode toggle link
+  // first-time signup and returning sign-in via an explicit mode switch
   // (see _wireSignedOutView()) rather than silently guessing from the error
   // code, since auth/invalid-credential alone can't reliably distinguish
   // "no such account" from "wrong password" across Firebase SDK versions.
@@ -746,25 +800,31 @@ function _buildSignedOutHTML() {
     </div>
     <div id="menu-password-signin-panel" class="rv-verify-step rv-panel-divider hide">
       <button id="menu-password-signin-back" class="rv-back-link" type="button">${BACK_CHEVRON_ICON_SVG}Back to sign-in options</button>
-      <div id="menu-password-name-field" class="rv-field hide">
-        <label class="rv-field-label" for="menu-password-name-input">Full name</label>
-        <input id="menu-password-name-input" class="rv-input" type="text" placeholder="Your name" maxlength="100" autocomplete="name" />
+      <div id="menu-password-mode-toggle" class="menu-password-mode-switch" role="tablist" aria-label="Account access" data-mode="signin">
+        <span class="seg-pill" aria-hidden="true"></span>
+        <button class="mode-opt btn-segment active" type="button" role="tab" aria-selected="true" aria-controls="menu-password-signin-panel" data-password-mode="signin">Sign in</button>
+        <button class="mode-opt btn-segment" type="button" role="tab" aria-selected="false" aria-controls="menu-password-signin-panel" data-password-mode="signup">Create account</button>
       </div>
-      <div class="rv-field">
-        <label class="rv-field-label" for="menu-password-email-input">Email address</label>
-        <input id="menu-password-email-input" class="rv-input" type="email" placeholder="you@example.com" maxlength="254" autocomplete="email" />
-      </div>
-      <div class="rv-field">
-        <label class="rv-field-label" for="menu-password-input">Password</label>
-        <div class="rv-field-input-wrap">
-          <input id="menu-password-input" class="rv-input" type="password" placeholder="••••••••" maxlength="128" autocomplete="current-password" />
-          <button id="menu-password-toggle-visibility" class="clear-btn rv-field-input-btn" type="button" aria-label="Show password">${EYE_SHOW_ICON_SVG}</button>
+      <div class="menu-password-form-content">
+        <div id="menu-password-name-field" class="rv-field hide">
+          <label class="rv-field-label" for="menu-password-name-input">Full name</label>
+          <input id="menu-password-name-input" class="rv-input" type="text" placeholder="Your name" maxlength="100" autocomplete="name" />
         </div>
+        <div class="rv-field">
+          <label class="rv-field-label" for="menu-password-email-input">Email address</label>
+          <input id="menu-password-email-input" class="rv-input" type="email" placeholder="you@example.com" maxlength="254" autocomplete="email" />
+        </div>
+        <div class="rv-field">
+          <label class="rv-field-label" for="menu-password-input">Password</label>
+          <div class="rv-field-input-wrap">
+            <input id="menu-password-input" class="rv-input" type="password" placeholder="••••••••" maxlength="128" autocomplete="current-password" />
+            <button id="menu-password-toggle-visibility" class="clear-btn rv-field-input-btn" type="button" aria-label="Show password">${EYE_SHOW_ICON_SVG}</button>
+          </div>
+        </div>
+        <button id="menu-password-forgot" class="rv-resend-link" type="button">Forgot password?</button>
+        <button id="menu-password-submit" class="rv-action-btn btn-primary" type="button"><span id="menu-password-submit-label">Sign in</span></button>
+        <p id="menu-password-error" class="rv-verify-error hide"></p>
       </div>
-      <button id="menu-password-forgot" class="rv-resend-link" type="button">Forgot password?</button>
-      <button id="menu-password-submit" class="rv-action-btn btn-primary" type="button">Sign in</button>
-      <button id="menu-password-mode-toggle" class="rv-resend-link" type="button">New here? Create an account</button>
-      <p id="menu-password-error" class="rv-verify-error hide"></p>
     </div>
   </div>`;
 }
@@ -973,7 +1033,7 @@ function _wireSignedOutView() {
 
 /**
  * Wire the traditional email + password panel: the toggle button that opens
- * it, the show/hide password button, the signin/signup mode-switch link, and
+ * it, the show/hide password button, the signin/signup mode switch, and
  * the submit button that calls either signInWithEmailPassword or
  * signUpWithEmailPassword depending on the currently-selected mode. A
  * private helper (rather than inlined in _wireSignedOutView() directly)
@@ -1001,18 +1061,44 @@ function _wirePasswordSignIn() {
   const passwordInput = document.getElementById("menu-password-input");
   const visibilityBtn = document.getElementById("menu-password-toggle-visibility");
   const submitBtn = document.getElementById("menu-password-submit");
+  const submitLabel = document.getElementById("menu-password-submit-label");
   const modeToggle = document.getElementById("menu-password-mode-toggle");
+  const modeButtons = [...modeToggle.querySelectorAll("[data-password-mode]")];
   const forgotLink = document.getElementById("menu-password-forgot");
   const errorMsg = document.getElementById("menu-password-error");
 
   let mode = "signin"; // "signin" | "signup" — see _updateModeUI() below
+  let submitLabelSwapTimer = 0;
 
   function showError(msg) { errorMsg.textContent = msg; errorMsg.classList.remove("hide"); }
   function hideError() { errorMsg.classList.add("hide"); }
 
+  function updateSubmitLabel(label) {
+    if (!submitLabel) return;
+    window.clearTimeout(submitLabelSwapTimer);
+    submitLabel.classList.remove("is-label-swapping");
+    if (submitLabel.textContent === label) return;
+    if (!isPhone() || isReduceMotionActive()) {
+      submitLabel.textContent = label;
+      return;
+    }
+    void submitLabel.offsetWidth;
+    submitLabel.classList.add("is-label-swapping");
+    submitLabelSwapTimer = window.setTimeout(() => {
+      submitLabel.textContent = label;
+      requestAnimationFrame(() => submitLabel.classList.remove("is-label-swapping"));
+    }, 140);
+  }
+
   function updateModeUI() {
-    submitBtn.textContent = mode === "signin" ? "Sign in" : "Create account";
-    modeToggle.textContent = mode === "signin" ? "New here? Create an account" : "Already have an account? Sign in";
+    updateSubmitLabel(mode === "signin" ? "Sign in" : "Create account");
+    modeToggle.dataset.mode = mode;
+    panel.dataset.modeDirection = mode === "signup" ? "forward" : "back";
+    modeButtons.forEach((button) => {
+      const active = button.dataset.passwordMode === mode;
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-selected", String(active));
+    });
     // Only relevant while signing in to an existing account — a signup has
     // no password yet to reset.
     forgotLink.classList.toggle("hide", mode !== "signin");
@@ -1054,10 +1140,16 @@ function _wirePasswordSignIn() {
     visibilityBtn.setAttribute("aria-label", showing ? "Show password" : "Hide password");
   });
 
-  modeToggle.addEventListener("click", () => {
-    mode = mode === "signin" ? "signup" : "signin";
-    hideError();
-    updateModeUI();
+  modeToggle.addEventListener("click", (event) => {
+    const nextMode = event.target.closest("[data-password-mode]")?.dataset.passwordMode;
+    if (!nextMode || nextMode === mode) return;
+    const applyMode = () => {
+      mode = nextMode;
+      hideError();
+      updateModeUI();
+    };
+    if (isPhone()) applyMode();
+    else _animateMenuPanelHeight(applyMode);
   });
 
   // Neutral outcome regardless of whether the typed email is actually
@@ -1093,7 +1185,10 @@ function _wirePasswordSignIn() {
 
     submitBtn.disabled = true;
     const busyLabel = mode === "signin" ? "Signing in…" : "Creating account…";
-    submitBtn.innerHTML = `<span class="btn-spinner"></span> ${busyLabel}`;
+    const spinner = document.createElement("span");
+    spinner.className = "btn-spinner";
+    submitBtn.prepend(spinner);
+    updateSubmitLabel(busyLabel);
     const result = mode === "signin"
       ? await _auth.signInWithEmailPassword(email, password)
       : await _auth.signUpWithEmailPassword(name, email, password);
@@ -1103,6 +1198,7 @@ function _wirePasswordSignIn() {
       // On success, EVT.AUTH_CHANGED also fires and _renderAccountSection() re-runs.
     } else {
       submitBtn.disabled = false;
+      submitBtn.querySelector(".btn-spinner")?.remove();
       updateModeUI();
       showError(emailPasswordErrorMessage(result.error, mode));
     }

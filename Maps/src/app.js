@@ -24,21 +24,24 @@ import {
   hideOfflineBanner,
   showToast,
   isReduceMotionActive,
+  getCurrentLocationState,
 } from "./utils.js";
 import {
   preloadSatelliteSource,
   centerStoredHomeIfAvailable,
-  centerVisitorCityIfAvailable,
   syncHomeMarker,
+  primeLocationAtStartup,
 } from "./map-controls.js";
 import "./directions.js";
-import "./navigation.js"; // registers nav hooks with directions.js
+import "./navigation.js";
+import "./gps-sim.js";
 import { loadPlacesData, preloadPlacesData } from "./places.js";
 import { appSettingsReady, renderAppNotice } from "./app-settings.js";
 import "./search.js";
 import { initMenuAccount, initMenuPreferences } from "./menu.js";
 import { initInstallExperience } from "./install.js";
 import { initAnalytics, track } from "./analytics.js";
+import { initPhonePages } from "./phone-pages.js";
 // Non-critical modules loaded lazily after map.on("load") for faster startup
 
 initInstallExperience();
@@ -47,7 +50,7 @@ const WELCOME_LOGO_URL = "/LOGO%20-%20Manarah.svg";
 const WELCOME_LOGO_CYCLE_MS = 1550;
 const WELCOME_REVEAL_SETTLE_MS = 180;
 const WELCOME_OVERLAY_EXIT_MS = 420;
-const SOFT_CITY_START_BUDGET_MS = 900;
+const SOFT_LOCATION_START_BUDGET_MS = 900;
 const WELCOME_LOGO_TIMEOUT_MS = 2000;
 const WELCOME_MIN_VISIBLE_MS = 1100;
 const TUTORIAL_DELAY_MS = 800;
@@ -132,10 +135,14 @@ async function _prepareWelcomeScreen() {
 
 function _hideWelcomeScreen() {
   const welcome = document.getElementById("welcome-screen");
-  if (!welcome || welcome.hidden) return Promise.resolve();
+  if (!welcome || welcome.hidden) {
+    document.body.classList.add("welcome-dismissed");
+    return Promise.resolve();
+  }
   if (isReduceMotionActive()) {
     welcome.hidden = true;
     welcome.remove();
+    document.body.classList.add("welcome-dismissed");
     return Promise.resolve();
   }
   welcome.setAttribute("aria-hidden", "true");
@@ -150,6 +157,7 @@ function _hideWelcomeScreen() {
       welcome.removeEventListener("animationend", finish);
       welcome.hidden = true;
       welcome.remove();
+      document.body.classList.add("welcome-dismissed");
       resolve();
     };
     const timer = setTimeout(finish, WELCOME_OVERLAY_EXIT_MS);
@@ -168,6 +176,7 @@ function _afterWelcomeIdle() {
 
 // Fetch real startup data while tiles and the welcome animation are loading.
 preloadPlacesData();
+const startupLocationReady = primeLocationAtStartup();
 const welcomeReady = _prepareWelcomeScreen();
 void _prepareStartupView();
 
@@ -186,15 +195,14 @@ async function _prepareStartupView() {
     const settings = await appSettingsReady;
     renderAppNotice();
     if (interacted || hasIncomingSharedState() || centerStoredHomeIfAvailable({ instant: true })) return;
-    map.jumpTo({ center: [settings.defaultLng, settings.defaultLat], zoom: settings.defaultZoom });
-    if (settings.autoCityEnabled) {
-      let withinBudget = true;
-      await _withSoftTimeout(centerVisitorCityIfAvailable({
-        instant: true,
-        canApply: () => withinBudget && !interacted && !!document.getElementById("welcome-screen"),
-      }), SOFT_CITY_START_BUDGET_MS);
-      withinBudget = false;
+    await _withSoftTimeout(startupLocationReady, SOFT_LOCATION_START_BUDGET_MS);
+    if (interacted) return;
+    const location = getCurrentLocationState();
+    if (location.active && location.lat !== null && location.lng !== null) {
+      map.jumpTo({ center: [location.lng, location.lat], zoom: settings.defaultZoom });
+      return;
     }
+    map.jumpTo({ center: [settings.defaultLng, settings.defaultLat], zoom: settings.defaultZoom });
   } catch {
     console.warn("Startup centering unavailable; keeping the current map view.");
   } finally { map.off("movestart", onMove); }
@@ -207,7 +215,6 @@ async function _loadStartupModules() {
     { initStyleEditor },
     _contact, // side-effect import - attaches event listeners
     { initEidPrayers },
-    { initGpsSim },
     { initWishlist, preloadWishes },
     { initTrafficOverlay },
     { initProfile },
@@ -218,7 +225,6 @@ async function _loadStartupModules() {
     import("./map-style-editor.js"),
     import("./contact.js"),
     import("./eid-prayers.js"),
-    import("./gps-sim.js"),
     import("./wishlist.js"),
     import("./traffic-overlay.js"),
     import("./profile.js"),
@@ -235,7 +241,6 @@ async function _loadStartupModules() {
   await _yieldStartupFrame();
   initWishlist();
   preloadWishes();
-  initGpsSim(); // DEV-ONLY - comment out before deploying, restore after
   initTrafficOverlay();
   // Register the sync listeners before the welcome screen is dismissed, so
   // the first place action cannot race account-sync initialization.
@@ -269,13 +274,16 @@ function hasIncomingSharedState() {
     params.has("route") ||
     params.has("p") ||
     params.has("place") ||
+    params.has("event") ||
     params.has("eid") ||
     (params.has("lat") && params.has("lng"))
   ) {
     return true;
   }
-  return location.hash.includes("&p=");
+  return location.hash.includes("&p=") || location.hash.includes("?p=");
 }
+
+initPhonePages({ initialPage: hasIncomingSharedState() ? "map" : "home" });
 
 document.addEventListener("gesturestart", (e) => e.preventDefault());
 document.addEventListener("gesturechange", (e) => e.preventDefault());
@@ -387,8 +395,12 @@ function initPhoneMapChromeCompact(collapsePrayerForMapInteraction) {
   if (!mq || !canvasTarget) return;
 
   _wrapChromeZone("phone-chrome-top-zone", ["prayer-snack", "eid-pill", "events-pill", "promos-pill"]);
-  _wrapChromeZone("phone-chrome-right-zone", ["contribute-place-btn", "search-card", "locate-pill-wrap", "fullscreen-btn", "zoom-pill"]);
+  _wrapChromeZone("phone-chrome-right-zone", ["contribute-place-btn", "search-card", "locate-pill-wrap", "layers-btn", "zoom-pill"]);
   _wrapChromeZone("phone-chrome-bottom-zone", ["tab-bar"]);
+  // Keep the persistent nav outside #app; phone #app is deliberately non-stacking
+  // so transient windows can still rise above the nav when they open.
+  const phoneBottomZone = document.getElementById("phone-chrome-bottom-zone");
+  if (mq.matches && phoneBottomZone?.parentElement !== document.body) document.body.append(phoneBottomZone);
 
   const COMPACT_RESTORE_GRACE_MS = 3000;
   const PHONE_CHROME_SELECTOR = [

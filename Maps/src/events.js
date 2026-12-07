@@ -10,9 +10,20 @@
  * every existing event name is a larger refactor out of scope for this change.
  */
 export const EVT = {
+  /** Fired when the phone-only in-app page changes. detail: { page: string, previousPage: string|null } */
+  PHONE_PAGE_CHANGED: "hf:phone-page-changed",
+  /** Open a place detail window from a phone page. detail: { id: string|number } */
+  PHONE_PLACE_OPEN: "hf:phone-place-open",
+  /** Show a place or event on the phone map. detail: { id, lat, lng, kind } */
+  PHONE_MAP_FOCUS: "hf:phone-map-focus",
+  /** Open an event detail window from a phone page. detail: { id: string|number } */
+  PHONE_EVENT_OPEN: "hf:phone-event-open",
   /** Fired on window whenever the signed-in Firebase account changes (sign-in,
    *  sign-out, or auth state restored on load). detail: { account: {uid,email,displayName}|null } */
   AUTH_CHANGED: "hf:auth-changed",
+  /** Fired when a place or event moves to the front of its recently-viewed list.
+   *  detail: { kind: "place"|"event", id: string|number } */
+  RECENTLY_VIEWED_CHANGED: "hf:recently-viewed-changed",
   /** Fired on window whenever a signed-in user's server-synced favourites/
    *  saved pins/home location have just changed: on sign-in/sign-out (a full
    *  merge with the server-synced copies), and — since 2026-08-03, see
@@ -114,6 +125,7 @@ export const EVT = {
    *  same avoid-circular-imports convention as ACCOUNT_SHEET_CLOSE above.
    *  detail: {} */
   PROFILE_CARD_RENDERED: "hf:profile-card-rendered",
+  PROFILE_REVIEWS_UPDATED: "hf:profile-reviews-updated",
   /** Fired after Profile's timeline section changes height or content. */
   PROFILE_TIMELINE_RENDERED: "hf:profile-timeline-rendered",
   /** Fired by phone map chrome when the user chooses the direct contribution
