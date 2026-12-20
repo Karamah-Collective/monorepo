@@ -1,0 +1,42 @@
+  <header class="page-head on-dark" data-nav="dark">
+    <div class="pat pat--rows pat--bleed" aria-hidden="true"></div>
+    <svg class="head-arch" viewBox="0 0 400 600" preserveAspectRatio="xMidYMax meet" aria-hidden="true" focusable="false">
+      <path class="window" d="M0 610V200A200 200 0 0 1 400 200V610Z"/>
+      <path pathLength="1" d="M10 610V200A190 190 0 0 1 390 200V610"/>
+      <path pathLength="1" d="M60 610V200A140 140 0 0 1 340 200V610"/>
+      <path pathLength="1" d="M110 610V200A90 90 0 0 1 290 200V610"/>
+      <path pathLength="1" d="M160 610V200A40 40 0 0 1 240 200V610"/>
+    </svg>
+    <div class="wrap">
+      <h1 class="split" data-enter="words"><span class="word">Meet</span> <span class="word">the</span> <span class="word">Team!</span></h1>
+      <p class="intro" data-enter data-enter-order="3">Karamah brings together people with community knowledge and professional experience. The team supports different initiatives across research, strategy, technology, legal and finance, content, design, operations and religious compliance. Each project draws on the people it needs.</p>
+    </div>
+  </header>
+
+  <section class="section" data-nav="light" aria-label="The team">
+    <div class="wrap">
+      <!-- The team from /api/team (functions/api/team.js): people marked active in Admin, with the fields they chose to publish.
+           Built in from src/data/team.json, then refreshed live by site.js; a name opens that person's profile. -->
+      <ul class="team" data-team>
+<!-- @team -->
+      </ul>
+      <!-- @team-data -->
+    </div>
+  </section>
+
+  <section class="section on-indigo founders-band" id="join" data-nav="indigo" aria-labelledby="join-title">
+    <div class="arch-row to-indigo" aria-hidden="true"><span style="--d:6"></span><span style="--d:5"></span><span style="--d:4"></span><span style="--d:3"></span><span style="--d:2"></span><span style="--d:1"></span><span style="--d:0"></span><span style="--d:0"></span><span style="--d:1"></span><span style="--d:2"></span><span style="--d:3"></span><span style="--d:4"></span><span style="--d:5"></span><span style="--d:6"></span></div>
+    <div class="pat pat--scales founders-band__field" aria-hidden="true"></div>
+    <div class="pat pat--balustrade founders-band__rail" aria-hidden="true"></div>
+    <div class="wrap founders">
+      <motion-reveal class="stack">
+        <h2 id="join-title">Join or contribute</h2>
+        <div class="prose">
+          <p class="lead">Want to contribute your skills to something meaningful? Reach out and tell us a little about what you do and where you think you could help.</p>
+        </div>
+      </motion-reveal>
+      <motion-reveal>
+        <!-- @contact-form topic="join" submit="Reach out" id="join" -->
+      </motion-reveal>
+    </div>
+  </section>

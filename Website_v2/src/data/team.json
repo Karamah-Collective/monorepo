@@ -1,0 +1,119 @@
+{
+  "source": "https://karamahcollective.com/api/team",
+  "fetchedAt": "2026-12-19",
+  "note": "Build-time snapshot of the public team list (active people, published fields only). The page refreshes it from /api/team when it loads.",
+  "people": [
+    {
+      "fullName": "Anisa Akhter",
+      "email": "anisa@karamahcollective.com",
+      "role": "CEO, Content & Creative",
+      "location": "Helsinki",
+      "order": 0
+    },
+    {
+      "fullName": "Arian Aziz",
+      "email": "arian@karamahcollective.com",
+      "role": "Research, Strategy & Business Development",
+      "location": "New York",
+      "order": 0
+    },
+    {
+      "fullName": "Hafsa Abdi",
+      "email": "hafsa@karamahcollective.com",
+      "role": "Legal & Finance",
+      "location": "Helsinki",
+      "order": 0
+    },
+    {
+      "fullName": "Moontasir Soumik",
+      "email": "moontasir@karamahcollective.com",
+      "role": "Tech",
+      "location": "Helsinki",
+      "order": 0
+    },
+    {
+      "fullName": "Sabia Miah",
+      "email": "sabia@karamahcollective.com",
+      "role": "Content",
+      "location": "Helsinki",
+      "order": 0
+    },
+    {
+      "fullName": "Abdul Abbas Khan",
+      "email": "abbas@karamahcollective.com",
+      "role": "Tech Developer",
+      "location": "Boston",
+      "order": 1
+    },
+    {
+      "fullName": "Aram Albarzngi",
+      "email": "aram@karamahcollective.com",
+      "role": "Operations & People",
+      "location": "Göteborg",
+      "order": 1
+    },
+    {
+      "fullName": "Azmain Anjum Fahim",
+      "email": "fahim@karamahcollective.com",
+      "role": "Content & Digital Strategy",
+      "location": "Dhaka",
+      "order": 1
+    },
+    {
+      "fullName": "Carmen Ladipo",
+      "email": "carmen@karamahcollective.com",
+      "role": "Lead UX Researcher",
+      "location": "New York",
+      "order": 1
+    },
+    {
+      "fullName": "Hanan Aslam",
+      "email": "hanan@karamahcollective.com",
+      "role": "Shariah Compliance",
+      "location": "Madinah, New York",
+      "order": 1
+    },
+    {
+      "fullName": "JM Moniruzzaman",
+      "email": "monir@karamahcollective.com",
+      "role": "Business & Financial Development",
+      "location": "Canberra",
+      "order": 1
+    },
+    {
+      "fullName": "Nada Abass",
+      "email": "nada@karamahcollective.com",
+      "role": "Content & Communications",
+      "location": "Helsinki",
+      "order": 1
+    },
+    {
+      "fullName": "Nesarulhaq Malekzaei",
+      "email": "",
+      "role": "Religious Compliance Officer",
+      "location": "Helsinki",
+      "order": 1
+    },
+    {
+      "fullName": "Omar Alfageeh",
+      "email": "omar@karamahcollective.com",
+      "role": "Design & UX intern",
+      "location": "Boston",
+      "order": 1
+    },
+    {
+      "fullName": "Sahra Jama",
+      "email": "sahra@karamahcollective.com",
+      "role": "Creative Director",
+      "location": "Helsinki",
+      "order": 1
+    },
+    {
+      "fullName": "Shariq Choudhry",
+      "email": "shariq@karamahcollective.com",
+      "role": "Business Development Intern",
+      "location": "London",
+      "order": 1
+    }
+  ]
+}

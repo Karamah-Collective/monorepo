@@ -1,0 +1,12 @@
+{
+  "name": "karamah-website-v2",
+  "private": true,
+  "type": "module",
+  "version": "2.0.0",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "patterns": "node scripts/patterns.cjs",
+    "dev": "node scripts/build.mjs && wrangler pages dev dist --port 8788",
+    "test": "node --test tests/*.test.mjs"
+  }
+}
