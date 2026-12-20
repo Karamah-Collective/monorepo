@@ -1,0 +1,42 @@
+<form class="form" id="{{id}}-form" data-contact novalidate aria-describedby="{{id}}-note">
+          <div class="form-two">
+            <div class="field-row">
+              <label for="{{id}}-name">Your name</label>
+              <input class="input" id="{{id}}-name" name="name" type="text" autocomplete="name" maxlength="120" required>
+              <span class="hint"></span>
+            </div>
+            <div class="field-row">
+              <label for="{{id}}-email">Email</label>
+              <input class="input" id="{{id}}-email" name="email" type="email" autocomplete="email" inputmode="email" maxlength="254" spellcheck="false" autocapitalize="off" required>
+              <span class="hint"></span>
+            </div>
+          </div>
+          <div class="field-row">
+            <label for="{{id}}-topic">What is it about?</label>
+            <div class="select-wrap">
+              <select class="select" id="{{id}}-topic" name="topic">
+                <option value="founder">Building something for my community</option>
+                <option value="janazah">Janazah Initiative</option>
+                <option value="manarah">Manarah</option>
+                <option value="join">Join or contribute</option>
+                <option value="other">Something else</option>
+              </select>
+              <svg class="i" aria-hidden="true"><use href="/assets/icons.svg#chevron-down"/></svg>
+            </div>
+          </div>
+          <div class="field-row">
+            <label for="{{id}}-msg">Your message</label>
+            <textarea class="textarea" id="{{id}}-msg" name="message" maxlength="5000" required></textarea>
+            <span class="hint"></span>
+          </div>
+          <div class="hp" aria-hidden="true">
+            <label for="{{id}}-hp">Leave this field empty</label>
+            <input id="{{id}}-hp" name="_hp" type="text" tabindex="-1" autocomplete="off">
+          </div>
+          <div class="turnstile" data-turnstile></div>
+          <div class="stack-sm">
+            <button class="btn btn-primary" type="submit">{{submit}}</button>
+            <p class="form-note" id="{{id}}-note">Your message goes to the Karamah team at contact@karamahcollective.com.</p>
+            <p class="form-status" role="status" aria-live="polite"></p>
+          </div>
+        </form>

@@ -14,6 +14,12 @@
 /Manarah_Parallax_Layers_Light_and_Dark_Ordered.zip
 /Maps/scripts/seed-dashboard-workspaces.mjs
 
+# Website_v2 source material and design exploration: kept local only.
+/website-mockups/
+/Karamah C. Website Updates.md
+/Karamah Collective Guideline.pdf
+/Website_v2/review/
+
 # Configuration files with actual keys
 Maps/src/config.local.js
 /.local-backups/

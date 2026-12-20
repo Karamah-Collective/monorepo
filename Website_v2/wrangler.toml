@@ -1,0 +1,10 @@
+name = "karamah-website-v2"
+compatibility_date = "2026-08-04"
+pages_build_output_dir = "dist"
+# Same D1 database as the current Website project: /api/team, /api/admin and the contact inbox mirror read and write it.
+# Secrets (BREVO_API_KEY, TURNSTILE_SECRET_KEY, TURNSTILE_SITE_KEY, INBOX_INGEST_SECRET, ...) live in the Pages dashboard;
+# for local development copy .dev.vars.example to .dev.vars.
+[[d1_databases]]
+binding = "DB"
+database_name = "karamah-admin-db"
+database_id = "a52a5509-eabd-44a1-979c-c4491e3ca1a8"

@@ -177,6 +177,18 @@ HTML entry points remain revalidated while fingerprinted or versioned assets
 may be cached immutably. Do not replace the app-specific `_headers` files with a
 blanket long-lived cache rule for `/` or `index.html`.
 
+### Website_v2: the rebuilt public website
+
+`Website_v2` is the rebuilt Karamah Collective website. It is not an npm
+workspace and has no dependencies; the generated branches carry only
+`package.json`, `scripts/build.mjs`, `src`, `public` and `functions`. It does
+not replace the live Website project. To publish it, create a separate Pages
+project with root directory `Website_v2`, build command `npm run build`,
+output directory `dist`, `NODE_VERSION=22`, Production branch `deploy` and
+Preview branch `preview`. Give it the same `DB` binding (`karamah-admin-db`)
+and the Website variables and secrets listed in section 2, and test its
+`pages.dev` hostname before moving any custom domain.
+
 Folder capitalization matters on Cloudflare's Linux builders. Use `Admin`, not `admin`. Output `dist` is relative to each project's root directory; do not enter `Maps/dist` when the root is already `Maps`.
 
 ### Maps: keep the existing project
