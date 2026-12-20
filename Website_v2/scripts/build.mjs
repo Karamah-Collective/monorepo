@@ -20,7 +20,7 @@ const PAGES = [
   ['initiatives', 'Initiatives | Karamah Collective',
     'Each Karamah initiative starts with a gap we can name and a community we can listen to.', 'threshold', 'dark'],
   ['janazah', 'Janazah Initiative | Karamah Collective',
-    'Clear guidance when a Muslim family in Finland loses someone. A Finland-specific resource for Muslims navigating death, burial and janazah.', 'leave-enter', 'dark'],
+    'Clear guidance when a Muslim family in Finland loses someone. A Finland-specific resource for Muslims navigating death, burial and janazah.', 'threshold', 'dark'],
   ['manarah', 'Manarah | Karamah Collective',
     'Your guide to mosques, halal food and Muslim-run services in Finland.', 'threshold', 'dark'],
   ['people', 'Our People | Karamah Collective',

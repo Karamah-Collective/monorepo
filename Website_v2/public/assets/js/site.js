@@ -142,6 +142,10 @@ if (toggle && menu) {
   };
   toggle.addEventListener('click', open);
   close.addEventListener('click', () => shut());
+  // The panel stays display:grid while hidden so its clip can animate. Escape would otherwise miss it.
+  addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !menu.hidden) { e.preventDefault(); shut(); }
+  });
   menu.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { e.preventDefault(); shut(); }
     if (e.key === 'Tab') {

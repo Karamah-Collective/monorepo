@@ -214,7 +214,7 @@ a { color: inherit; text-underline-offset: 0.2em; text-decoration-thickness: 1px
   clip-path: inset(0 0 0 0 round 0);
   transition: clip-path var(--dur-long) var(--ease-out), visibility 0s linear 0s;
 }
-.menu[hidden] { display: grid; visibility: hidden; clip-path: inset(0 0 100% 0 round 0 0 50% 50%); transition: clip-path 340ms var(--ease-in-out), visibility 0s linear 340ms; }
+.menu[hidden] { display: grid; visibility: hidden; pointer-events: none; clip-path: inset(0 0 100% 0 round 0 0 50% 50%); transition: clip-path 340ms var(--ease-in-out), visibility 0s linear 340ms; }
 .menu__head { display: flex; align-items: center; justify-content: space-between; }
 .menu__close { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; border-radius: 999px; border: 1.5px solid currentColor; background: transparent; color: inherit; cursor: pointer; }
 .menu ul { list-style: none; margin: 0; padding: var(--space-xl) 0; display: grid; gap: var(--space-xs); align-content: start; }
@@ -577,15 +577,22 @@ a { color: inherit; text-underline-offset: 0.2em; text-decoration-thickness: 1px
 
 /* ---------- INTERNAL PAGES: the page threshold ---------- */
 .page-head { position: relative; isolation: isolate; overflow: clip; padding: calc(var(--nav-h) + var(--space-head-top)) 0 var(--space-head-top); }
-.page-head .wrap { display: grid; gap: var(--space-xl); }
+.page-head .wrap { position: relative; z-index: 1; display: grid; gap: var(--space-xl); }
 @media (min-width: 64rem) { .page-head .wrap { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); align-items: end; } }
 .page-head h1 { font-size: var(--text-display); line-height: 1.02; letter-spacing: -0.035em; max-width: 15ch; }
 .page-head .intro { font-size: var(--text-lg); color: var(--color-teal-35); max-width: 42ch; }
-.page-head .head-arch { position: absolute; right: max(var(--gutter), calc((100% - var(--container)) / 2)); top: calc(var(--nav-h) + var(--space-xl)); bottom: 0; width: clamp(14rem, 30vw, 26rem); height: auto; z-index: -1; color: var(--color-field-85); }
+.page-head .head-arch { position: absolute; right: max(var(--gutter), calc((100% - var(--container)) / 2)); top: calc(var(--nav-h) + var(--space-xl)); bottom: 0; width: clamp(14rem, 30vw, 26rem); height: auto; z-index: 0; color: var(--color-field-85); pointer-events: none; }
 .page-head .head-arch path { fill: none; stroke: currentColor; stroke-width: 18; }
 .page-head .head-arch path.window { fill: var(--color-field); stroke: none; }
-@media (max-width: 64rem) { .page-head .head-arch { right: -14%; width: 62%; } }
-@media (max-width: 48rem) { .page-head .head-arch { width: 70%; right: -26%; } .page-head .head-arch path:not(.window) { opacity: 0.5; } .closed { min-height: 17rem; } }
+/* The drawn arch is decoration. Its solid window keeps type off the pattern; the strokes stay outside the copy column. */
+@media (min-width: 64rem) {
+  .page-head .head-arch { right: max(0px, calc((100% - var(--container)) / 2 - 1.5rem)); width: min(26rem, 32vw); }
+}
+@media (max-width: 63.99rem) {
+  .page-head .head-arch { right: -18%; width: min(22rem, 58vw); top: auto; bottom: 0; height: 46%; }
+  .page-head .pat--bleed { clip-path: polygon(72% 0, 100% 0, 100% 100%, 88% 100%); }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   html[data-motion] .head-arch:not(.is-still) path:not(.window) {
     stroke-dasharray: 1; stroke-dashoffset: 1;
@@ -722,14 +729,17 @@ html[data-arrival-mode="threshold"]::view-transition-new(root) { mix-blend-mode:
   .portal:hover .portal__arch img { scale: 1.04; }
 }
 
-.paused-grid { display: grid; gap: var(--space-lg); margin-top: var(--space-2xl); }
+.paused-grid { display: grid; gap: var(--space-lg); margin-top: var(--space-2xl); align-items: stretch; }
+.paused-grid > motion-reveal { display: flex; height: 100%; }
 @media (min-width: 40rem) { .paused-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (min-width: 60rem) { .paused-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .closed {
-  position: relative; border-radius: var(--radius-lg);
+  position: relative; z-index: 1; border-radius: var(--radius-lg);
   border: 1.5px dashed var(--color-teal-50);
+  background: var(--color-field);
   padding: var(--space-lg);
-  display: flex; flex-direction: column; justify-content: flex-end; gap: var(--space-sm);
+  display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-sm);
+  width: 100%; height: 100%;
 }
 .closed .status { display: inline-flex; align-items: center; gap: var(--space-xs); font-size: var(--text-sm); color: var(--color-teal-35); }
 .closed .status .i { width: 1rem; height: 1rem; }
@@ -756,24 +766,26 @@ html[data-arrival-mode="threshold"]::view-transition-new(root) { mix-blend-mode:
 .cta-band .actions { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
 
 /* ---------- JANAZAH (calm) ---------- */
-/* One still nested-arch unit (p.48), no field and no motion: symbol, not ornament. */
-.janazah-unit { inset: calc(var(--nav-h) + var(--space-lg)) max(var(--gutter), calc((100% - var(--container)) / 2)) 0 auto; width: clamp(8rem, 20vw, 17rem); --pat-color: var(--color-pat-dim); }
-@media (max-width: 48rem) { .janazah-unit { right: calc(-1 * var(--space-xl)); } }
-.janazah-lattice { --pat-color: var(--color-pat-dim); clip-path: polygon(46% 0, 100% 0, 100% 100%, 62% 100%); }
-@media (max-width: 64rem) { .janazah-lattice { clip-path: polygon(60% 0, 100% 0, 100% 100%, 76% 100%); } }
+/* The lattice is the same edge bleed as the other page heads. Reading copy stays on the solid field. */
+.janazah-lattice { --pat-color: var(--color-pat-dim); }
 
 /* ---------- Brand in Action motifs (guideline pp.83-87) ---------- */
 /* The stage railing (p.86) runs along the foot of every founders band. */
 .founders-band { padding-bottom: calc(var(--space-section) + var(--rail-h)); --rail-h: clamp(2.5rem, 5vw, 4rem); }
 .founders-band .founders-band__field { bottom: var(--rail-h); }
 .founders-band__rail { inset: auto 0 0 0; height: var(--rail-h); --pat-color: var(--color-indigo-85); }
-/* Nested columns (p.49) rise behind the paused initiatives, from the right. */
+/* Nested columns (p.49) rise behind the paused initiatives, from the right, clear of the intro column. */
 .paused { isolation: isolate; }
-.paused__field { --pat-color: var(--color-pat-dim); clip-path: polygon(58% 0, 100% 0, 100% 100%, 42% 100%); }
-@media (max-width: 64rem) { .paused__field { clip-path: polygon(70% 0, 100% 0, 100% 100%, 60% 100%); } }
+.paused .wrap { position: relative; z-index: 1; }
+.paused__field { --pat-color: var(--color-pat-dim); clip-path: polygon(78% 0, 100% 0, 100% 100%, 62% 100%); }
+@media (max-width: 63.99rem) { .paused__field { inset: 58% 0 0 0; clip-path: none; } }
 /* The stage's quarter discs (p.86) anchor the short Initiatives header. */
-.disc { position: absolute; z-index: -1; width: clamp(7rem, 14vw, 12rem); aspect-ratio: 1; background: var(--color-cyan); pointer-events: none; }
+.disc { position: absolute; z-index: 0; width: clamp(7rem, 14vw, 12rem); aspect-ratio: 1; background: var(--color-cyan); pointer-events: none; }
 .disc--start { left: 0; bottom: 0; border-radius: 0 100% 0 0; }
+/* The quarter disc is an edge mark. Below the two-column head it would sit under the headline, so it stays in the top corner. */
+@media (max-width: 63.99rem) {
+  .disc--start { left: auto; right: 0; bottom: auto; top: var(--nav-h); border-radius: 0 0 0 100%; width: clamp(3.25rem, 9vw, 4.5rem); }
+}
 /* Line motifs: the envelope loop (p.87), the certificate's crossing arches (p.83), the stage's pointed arches (p.86). */
 .motif-host { isolation: isolate; overflow: clip; }
 .motif { position: absolute; z-index: -1; pointer-events: none; overflow: visible; height: auto; }
@@ -795,7 +807,7 @@ html[data-arrival-mode="threshold"]::view-transition-new(root) { mix-blend-mode:
   }
 }
 @keyframes motif-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-.help-note { margin-top: var(--space-lg); display: flex; gap: var(--space-md); align-items: flex-start; padding: var(--space-md) var(--space-lg); border-radius: var(--radius-sm); background: var(--color-field-85); color: var(--color-ivory); max-width: 40rem; }
+.help-note { display: flex; gap: var(--space-md); align-items: flex-start; padding: var(--space-md) var(--space-lg); border-radius: var(--radius-sm); background: var(--color-field); color: var(--color-ivory); max-width: 40rem; border: 1px solid var(--color-field-85); }
 .help-note .i { margin-top: var(--space-2xs); color: var(--color-azure-35); }
 .help-note p { color: var(--color-ivory); font-size: var(--text-sm); }
 .help-note a { font-weight: 500; }
@@ -844,6 +856,11 @@ html[data-arrival-mode="threshold"]::view-transition-new(root) { mix-blend-mode:
 /* Janazah keeps only quiet fades: no rise, no clip, no scrub. */
 .calm motion-reveal { --enter-rise: 0px; --enter-duration: 700ms; }
 
+@media (forced-colors: active) {
+  .head-arch path.window, .door, .closed, .help-note, .door-card, .verse { background: Canvas; }
+  .page-head, .on-dark, .on-indigo, .nav, .footer { background: Canvas; color: CanvasText; }
+  .btn { border-color: ButtonText; }
+}
 @media print { .nav, .menu, .arch-row, .pat { display: none; } }
 
 /* ---------- website_v2: live forms and the team ---------- */
